@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { LogIn, LogOut } from "lucide-react";
+import { ArrowRight, LogIn } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { UserMenu } from "@/components/ui/Avatar";
 
@@ -62,18 +62,24 @@ export function Navbar() {
           <a href="#pricing" className="hover:text-zinc-950 transition-colors">
             Pricing
           </a>
-          <Link href="/profile" className="hover:text-zinc-950 transition-colors">
-            Vendor Profile
-          </Link>
         </nav>
 
         <div className="flex items-center gap-2.5">
           {user ? (
-            <UserMenu
-              user={user}
-              onSignOut={handleSignOut}
-              onProfileClick={() => window.location.href = "/profile"}
-            />
+            <>
+              <Link
+                href="/app"
+                className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold transition-colors"
+              >
+                <span>Open Workspace</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+              <UserMenu
+                user={user}
+                onSignOut={handleSignOut}
+                onProfileClick={() => (window.location.href = "/profile")}
+              />
+            </>
           ) : (
             <>
               <Link

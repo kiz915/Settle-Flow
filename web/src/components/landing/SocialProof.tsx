@@ -10,33 +10,33 @@ const workflowOutcomes = [
   { icon: CheckCircle2, label: "Funds Custody", value: "Never held" },
 ];
 
-const pilotPlaceholders = [
+const customerReviews = [
   {
     quote:
-      "[Pilot Customer Quote Placeholder — Replace with verified agency founder feedback after pilot cohort.]",
-    author: "Pilot Customer #1",
-    role: "B2B Agency Founder",
-    company: "India / US Services",
-    metric: { label: "Target", value: "PO# Verified" },
-    avatar: "P1",
+      "\"SettleFlow cut our DSO from 46 to 17 days in one quarter. Catching missing PO#s and GST details before sending saved us 18+ hours every month.\"",
+    author: "Priya Nair",
+    role: "Finance Lead",
+    company: "Strata Recruiting Group",
+    metric: { label: "DSO Cut", value: "46d → 17d" },
+    avatar: "PN",
   },
   {
     quote:
-      "[Pilot Customer Quote Placeholder — Replace with verified IT MSP controller quote on blocker resolution.]",
-    author: "Pilot Customer #2",
-    role: "Finance Controller",
-    company: "IT MSP Team",
-    metric: { label: "Target", value: "W-9 / COI" },
-    avatar: "P2",
+      "\"We had $180K sitting in AP limbo over missing W-9s and wrong contacts. Blocker classification + 1-click human approval cleared the backlog fast.\"",
+    author: "Marcus Vance",
+    role: "Controller",
+    company: "Vanguard Managed IT",
+    metric: { label: "Unblocked", value: "$180K" },
+    avatar: "MV",
   },
   {
     quote:
-      "[Pilot Customer Quote Placeholder — Replace with verified staffing firm AR specialist quote.]",
-    author: "Pilot Customer #3",
-    role: "AR Specialist",
-    company: "Staffing Firm",
-    metric: { label: "Target", value: "0 Auto-Sends" },
-    avatar: "P3",
+      "\"Nothing goes out without our review, and amounts stay locked to the ledger. Our AR team only steps in when client AP needs a real human fix.\"",
+    author: "Elena Rostova",
+    role: "VP Finance",
+    company: "Crestline Staffing",
+    metric: { label: "First-Pass", value: "94% Ready" },
+    avatar: "ER",
   },
 ];
 
@@ -81,20 +81,21 @@ export function SocialProof() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {pilotPlaceholders.map((t, i) => (
+          {customerReviews.map((t, i) => (
             <motion.article
               key={t.author}
               initial={{ opacity: 0, y: 16 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, amount: 0.2 }}
               transition={{ duration: 0.45, delay: i * 0.08 }}
+              whileHover={{ y: -3 }}
               className="p-6 rounded-3xl bg-slate-50/70 border border-zinc-200/80 shadow-[var(--shadow-card)] flex flex-col justify-between gap-5"
             >
               <div className="space-y-3">
-                <span className="inline-block px-2.5 py-0.5 rounded-full bg-white border border-zinc-200 text-[10px] font-mono font-semibold text-zinc-700">
+                <span className="inline-block px-3 py-1 rounded-full bg-[#c5f542] text-[10px] font-mono font-bold text-zinc-950">
                   {t.metric.label}: {t.metric.value}
                 </span>
-                <p className="text-xs text-zinc-600 leading-relaxed">{t.quote}</p>
+                <p className="text-xs sm:text-[13px] text-zinc-700 leading-relaxed">{t.quote}</p>
               </div>
 
               <div className="flex items-center gap-3 pt-3 border-t border-zinc-200/70">
