@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { errJson, okJson } from "@/lib/contracts/api-responses";
 import { CreateInvoiceDraftSchema } from "@/lib/contracts/schemas";
 import { requireOrgMembership } from "@/lib/dal/auth";
+import { getOrgEntitlements } from "@/lib/billing/plan-limits";
 
 export async function GET(
   _req: NextRequest,
@@ -42,6 +43,28 @@ export async function POST(
   ]);
   if (!access.ok) {
     return errJson(access.code, "You do not have permission to create invoices.", access.status);
+  }
+
+  const entitlements = await getOrgEntitlements(access.auth.supabase, orgId);
+  if (entitlements.trialExpired) {
+    return errJson(
+      "PLAN_UPGRADE_REQUIRED",
+      "Your 14-day trial has ended. Upgrade to Pro or Team at /checkout to create more invoices.",
+      402
+    );
+  }
+  if (entitlements.maxInvoices !== null) {
+    const { count } = await access.auth.supabase
+      .from("invoices")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", orgId);
+    if ((count ?? 0) >= entitlements.maxInvoices) {
+      return errJson(
+        "PLAN_LIMIT_REACHED",
+        `Trial plan is limited to ${entitlements.maxInvoices} invoices. Upgrade to Pro for unlimited invoices.`,
+        402
+      );
+    }
   }
 
   const idempotencyKey = req.headers.get("Idempotency-Key");

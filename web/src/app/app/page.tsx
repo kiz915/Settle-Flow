@@ -43,6 +43,8 @@ interface OrgSummary {
   slug: string;
   country: string;
   default_currency: string;
+  plan?: string;
+  billing_status?: string;
 }
 
 interface ClientRow {
@@ -187,10 +189,15 @@ export default function DynamicWorkspacePage() {
           return;
         }
 
+        const lastOrgId =
+          typeof window !== "undefined"
+            ? localStorage.getItem("settleflow_last_org_id")
+            : null;
+        const initialOrg = userOrgs.find((o) => o.id === lastOrgId) ?? userOrgs[0];
         setUserEmail(meJson.data?.user?.email ?? "");
         setOrgs(userOrgs);
-        setActiveOrgId(userOrgs[0].id);
-        await loadOverview(userOrgs[0].id);
+        setActiveOrgId(initialOrg.id);
+        await loadOverview(initialOrg.id);
       } catch (err) {
         if (active) {
           setLoadError(
@@ -295,7 +302,13 @@ export default function DynamicWorkspacePage() {
       setClientName("");
       setClientTaxId("");
       setNotice("Client added to your organization database.");
+      toast.success("Client added to your organization database.");
       await loadOverview(activeOrgId);
+    } else {
+      const err = (await res.json().catch(() => null)) as {
+        error?: { message?: string };
+      } | null;
+      toast.error(err?.error?.message ?? "Failed to add client.");
     }
   }
 
@@ -325,10 +338,15 @@ export default function DynamicWorkspacePage() {
       setInvNumber(`INV-${Math.floor(102 + Math.random() * 800)}`);
       setInvPo("");
       setNotice("Invoice draft created via RPC & queued in event outbox.");
+      toast.success("Invoice draft created.");
       await loadOverview(activeOrgId);
     } else {
-      const err = (await res.json()) as { error?: { message?: string } };
-      setNotice(err.error?.message ?? "Failed to create invoice");
+      const err = (await res.json().catch(() => null)) as {
+        error?: { message?: string };
+      } | null;
+      const msg = err?.error?.message ?? "Failed to create invoice";
+      setNotice(msg);
+      toast.error(msg);
     }
   }
 
@@ -340,7 +358,13 @@ export default function DynamicWorkspacePage() {
     );
     if (res.ok) {
       setNotice("Validation queued (202 Accepted) via request_invoice_validation RPC.");
+      toast.success("Validation queued.");
       await loadOverview(activeOrgId);
+    } else {
+      const err = (await res.json().catch(() => null)) as {
+        error?: { message?: string };
+      } | null;
+      toast.error(err?.error?.message ?? "Failed to queue validation.");
     }
   }
 
@@ -471,6 +495,11 @@ export default function DynamicWorkspacePage() {
               value={activeOrgId}
               onChange={(e) => {
                 setActiveOrgId(e.target.value);
+                try {
+                  localStorage.setItem("settleflow_last_org_id", e.target.value);
+                } catch {
+                  // ignore
+                }
                 void loadOverview(e.target.value);
               }}
               className="px-3 py-1.5 rounded-full bg-zinc-100 text-xs font-semibold text-zinc-900"
@@ -481,6 +510,13 @@ export default function DynamicWorkspacePage() {
                 </option>
               ))}
             </select>
+            <Link
+              href="/checkout"
+              className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#c5f542] text-xs font-semibold text-zinc-950"
+            >
+              {(activeOrg?.plan ?? "trial").toUpperCase()}
+              {(activeOrg?.plan ?? "trial") === "trial" ? " • Upgrade" : ""}
+            </Link>
             <Link
               href="/onboarding"
               className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-zinc-100 hover:bg-zinc-200 text-xs font-semibold text-zinc-800"

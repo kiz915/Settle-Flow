@@ -152,6 +152,11 @@ export default function OnboardingPage() {
         return;
       }
       setCreatedOrgId(json.data.id);
+      try {
+        localStorage.setItem("settleflow_last_org_id", json.data.id);
+      } catch {
+        // ignore
+      }
       toast.success("Workspace created! Invite your team or continue.");
       setStep(2);
     } catch {

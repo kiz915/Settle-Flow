@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 import { errJson, okJson } from "@/lib/contracts/api-responses";
 import { requireOrgMembership } from "@/lib/dal/auth";
+import { getOrgEntitlements } from "@/lib/billing/plan-limits";
 
 const InviteSchema = z.object({
   email: z.string().email(),
@@ -48,6 +49,29 @@ export async function GET(
   }
 
   const db = access.auth.supabase;
+  const entitlements = await getOrgEntitlements(db, orgId);
+  if (entitlements.maxSeats !== null) {
+    const [{ count: memberCount }, { count: inviteCount }] = await Promise.all([
+      db
+        .from("organization_members")
+        .select("user_id", { count: "exact", head: true })
+        .eq("organization_id", orgId)
+        .eq("is_active", true),
+      db
+        .from("organization_invitations")
+        .select("id", { count: "exact", head: true })
+        .eq("organization_id", orgId)
+        .eq("status", "pending"),
+    ]);
+    const usedSeats = (memberCount ?? 0) + (inviteCount ?? 0);
+    if (usedSeats >= entitlements.maxSeats) {
+      return errJson(
+        "SEAT_LIMIT_REACHED",
+        `Your ${entitlements.plan} plan includes ${entitlements.maxSeats} seat(s). Upgrade to Team (5 seats) or Enterprise to invite teammates.`,
+        402
+      );
+    }
+  }
   const [membersRes, invitesRes] = await Promise.all([
     db
       .from("organization_members")
@@ -96,6 +120,29 @@ export async function POST(
   }
 
   const db = access.auth.supabase;
+  const entitlements = await getOrgEntitlements(db, orgId);
+  if (entitlements.maxSeats !== null) {
+    const [{ count: memberCount }, { count: inviteCount }] = await Promise.all([
+      db
+        .from("organization_members")
+        .select("user_id", { count: "exact", head: true })
+        .eq("organization_id", orgId)
+        .eq("is_active", true),
+      db
+        .from("organization_invitations")
+        .select("id", { count: "exact", head: true })
+        .eq("organization_id", orgId)
+        .eq("status", "pending"),
+    ]);
+    const usedSeats = (memberCount ?? 0) + (inviteCount ?? 0);
+    if (usedSeats >= entitlements.maxSeats) {
+      return errJson(
+        "SEAT_LIMIT_REACHED",
+        `Your ${entitlements.plan} plan includes ${entitlements.maxSeats} seat(s). Upgrade to Team (5 seats) or Enterprise to invite teammates.`,
+        402
+      );
+    }
+  }
   const { data: invite, error } = await db
     .from("organization_invitations")
     .insert({
@@ -144,6 +191,29 @@ export async function PATCH(
   }
 
   const db = access.auth.supabase;
+  const entitlements = await getOrgEntitlements(db, orgId);
+  if (entitlements.maxSeats !== null) {
+    const [{ count: memberCount }, { count: inviteCount }] = await Promise.all([
+      db
+        .from("organization_members")
+        .select("user_id", { count: "exact", head: true })
+        .eq("organization_id", orgId)
+        .eq("is_active", true),
+      db
+        .from("organization_invitations")
+        .select("id", { count: "exact", head: true })
+        .eq("organization_id", orgId)
+        .eq("status", "pending"),
+    ]);
+    const usedSeats = (memberCount ?? 0) + (inviteCount ?? 0);
+    if (usedSeats >= entitlements.maxSeats) {
+      return errJson(
+        "SEAT_LIMIT_REACHED",
+        `Your ${entitlements.plan} plan includes ${entitlements.maxSeats} seat(s). Upgrade to Team (5 seats) or Enterprise to invite teammates.`,
+        402
+      );
+    }
+  }
   if (parsed.data.action === "revoke_invite") {
     const { error } = await db
       .from("organization_invitations")

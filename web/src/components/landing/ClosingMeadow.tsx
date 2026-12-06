@@ -16,10 +16,10 @@ export function ClosingMeadow() {
           </p>
           <div className="pt-1">
             <Link
-              href="/app"
+              href="/checkout"
               className="inline-block px-6 py-2.5 rounded-full bg-zinc-950 hover:bg-zinc-800 text-white text-xs sm:text-sm font-semibold transition-colors"
             >
-              Start free pilot
+              Get Started
             </Link>
           </div>
         </div>
@@ -37,16 +37,25 @@ export function ClosingMeadow() {
       <footer className="border-t border-zinc-950/[0.06] py-8 px-4">
         <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
           <span>© 2026 SettleFlow. All rights reserved.</span>
-          <div className="flex items-center gap-6">
+          <div className="flex flex-wrap items-center gap-5">
             <Link href="/app" className="hover:text-zinc-950 transition-colors">
               Workspace
-            </Link>
-            <Link href="/profile" className="hover:text-zinc-950 transition-colors">
-              Vendor Profile
             </Link>
             <a href="#pricing" className="hover:text-zinc-950 transition-colors">
               Pricing
             </a>
+            <Link href="/contact" className="hover:text-zinc-950 transition-colors">
+              Contact
+            </Link>
+            <Link href="/privacy" className="hover:text-zinc-950 transition-colors">
+              Privacy
+            </Link>
+            <Link href="/terms" className="hover:text-zinc-950 transition-colors">
+              Terms
+            </Link>
+            <Link href="/refund-policy" className="hover:text-zinc-950 transition-colors">
+              Refund Policy
+            </Link>
           </div>
         </div>
       </footer>

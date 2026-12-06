@@ -13,6 +13,8 @@ interface OrgProfile {
   country: string;
   default_currency: string;
   business_type: string;
+  plan?: string;
+  billing_status?: string;
 }
 
 export default function VendorProfilePage() {
@@ -47,7 +49,14 @@ export default function VendorProfilePage() {
             })
           : null;
         if (json?.data?.user?.email) setUserEmail(json.data.user.email);
-        const firstOrg = json?.data?.memberships?.[0]?.organizations ?? null;
+        const orgList = (json?.data?.memberships ?? [])
+          .map((m) => m.organizations)
+          .filter((o): o is OrgProfile => Boolean(o));
+        const savedOrgId =
+          typeof window !== "undefined"
+            ? localStorage.getItem("settleflow_last_org_id")
+            : null;
+        const firstOrg = orgList.find((o) => o.id === savedOrgId) ?? orgList[0] ?? null;
         setOrg(firstOrg);
 
         const supabase = createSupabaseBrowserClient();
@@ -245,6 +254,19 @@ export default function VendorProfilePage() {
                       <p className="text-xs text-zinc-700">
                         <strong>Default Currency:</strong> {org.default_currency}
                       </p>
+                      <p className="text-xs text-zinc-700">
+                        <strong>Plan:</strong>{" "}
+                        <span className="font-mono uppercase">{org.plan ?? "trial"}</span>{" "}
+                        ({org.billing_status ?? "trialing"})
+                      </p>
+                      {(org.plan ?? "trial") === "trial" && (
+                        <Link
+                          href="/checkout"
+                          className="inline-block mt-1 px-3 py-1 rounded-full bg-zinc-950 text-white text-[11px] font-semibold"
+                        >
+                          Upgrade Plan →
+                        </Link>
+                      )}
                     </div>
                   </div>
 

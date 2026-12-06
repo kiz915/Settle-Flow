@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 import { errJson, okJson } from "@/lib/contracts/api-responses";
 import { requireOrgMembership } from "@/lib/dal/auth";
+import { getOrgEntitlements } from "@/lib/billing/plan-limits";
 
 const IntegrationSchema = z.object({
   provider: z.enum([
@@ -67,6 +68,27 @@ export async function POST(
   }
 
   const db = access.auth.supabase;
+  const partnerProviders = new Set([
+    "quickbooks",
+    "xero",
+    "zoho_books",
+    "gmail",
+    "outlook",
+    "webhook",
+  ]);
+  if (
+    parsed.data.status === "connected" &&
+    partnerProviders.has(parsed.data.provider)
+  ) {
+    const entitlements = await getOrgEntitlements(db, orgId);
+    if (!entitlements.partnerIntegrationsAllowed) {
+      return errJson(
+        "PLAN_UPGRADE_REQUIRED",
+        "Partner integrations (QuickBooks, Xero, Zoho, Gmail, Outlook, Webhooks) require Team or Enterprise plan.",
+        402
+      );
+    }
+  }
   const { data, error } = await db
     .from("organization_integrations")
     .upsert(
