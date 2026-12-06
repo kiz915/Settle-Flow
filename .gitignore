@@ -1,0 +1,17 @@
+# Dependencies & build artifacts
+node_modules/
+.next/
+out/
+target/
+__pycache__/
+*.pyc
+.venv/
+
+# Local databases & env secrets
+.env
+.env.local
+.env.*.local
+data/
+*.db
+*.mv.db
+*.trace.db

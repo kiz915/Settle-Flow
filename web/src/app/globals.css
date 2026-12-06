@@ -1,0 +1,63 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #ffffff;
+  --bg-subtle: #f8fafc;
+  --bg-surface: #ffffff;
+  --bg-muted: #f1f5f9;
+  --text-primary: #09090b;
+  --text-secondary: #52525b;
+  --text-tertiary: #71717a;
+  --border-light: rgba(9, 9, 11, 0.08);
+  --border-medium: rgba(9, 9, 11, 0.14);
+  --pill-black: #09090b;
+  --pill-black-hover: #27272a;
+  --lavender-soft: #ede9fe;
+  --lavender-accent: #8b5cf6;
+  --mint-soft: #dcfce7;
+  --mint-accent: #16a34a;
+  --shadow-card: 0 2px 8px rgba(9, 9, 11, 0.04), 0 14px 36px -10px rgba(9, 9, 11, 0.08);
+  --shadow-float: 0 20px 50px -12px rgba(9, 9, 11, 0.14);
+}
+
+@theme inline {
+  --color-background: var(--bg-canvas);
+  --color-foreground: var(--text-primary);
+  --font-sans: var(--font-jakarta);
+  --font-mono: var(--font-mono);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: #ffffff;
+  color: #09090b;
+  font-family: var(--font-jakarta), -apple-system, BlinkMacSystemFont, sans-serif;
+  overflow-x: hidden;
+}
+
+.tabular-money {
+  font-variant-numeric: tabular-nums;
+}
+
+.aurora-frame {
+  background:
+    radial-gradient(circle at 12% 18%, rgba(125, 211, 252, 0.45), transparent 46%),
+    radial-gradient(circle at 86% 22%, rgba(196, 181, 253, 0.45), transparent 48%),
+    radial-gradient(circle at 52% 88%, rgba(167, 243, 208, 0.48), transparent 52%),
+    radial-gradient(circle at 82% 82%, rgba(253, 230, 138, 0.4), transparent 45%),
+    linear-gradient(135deg, #f0f9ff 0%, #f5f3ff 50%, #ecfdf5 100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
