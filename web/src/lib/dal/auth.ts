@@ -11,6 +11,7 @@ export type OrgRole =
 export interface AuthContext {
   userId: string;
   email: string | undefined;
+  name: string | null;
   supabase: NonNullable<Awaited<ReturnType<typeof createSupabaseServerClient>>>;
 }
 
@@ -25,9 +26,15 @@ export async function requireUser(): Promise<AuthContext | null> {
 
   if (error || !user) return null;
 
+  const fullName =
+    typeof user.user_metadata?.full_name === "string"
+      ? user.user_metadata.full_name
+      : null;
+
   return {
     userId: user.id,
     email: user.email,
+    name: fullName,
     supabase,
   };
 }

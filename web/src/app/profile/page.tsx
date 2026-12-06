@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Bell, CheckCircle2, KeyRound, ShieldCheck } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { useToast } from "@/components/ui/Toast";
 
 interface OrgProfile {
   id: string;
@@ -15,12 +16,14 @@ interface OrgProfile {
 }
 
 export default function VendorProfilePage() {
+  const toast = useToast();
   const [org, setOrg] = useState<OrgProfile | null>(null);
   const [userEmail, setUserEmail] = useState<string>("");
   const [fullName, setFullName] = useState("");
   const [notifyBlockers, setNotifyBlockers] = useState(true);
   const [notifyApprovals, setNotifyApprovals] = useState(true);
   const [notifyPayments, setNotifyPayments] = useState(true);
+  const [savingPrefs, setSavingPrefs] = useState(false);
   const [prefsMsg, setPrefsMsg] = useState<string | null>(null);
 
   // Supabase MFA TOTP
@@ -72,17 +75,37 @@ export default function VendorProfilePage() {
 
   async function handleSavePreferences(e: React.FormEvent) {
     e.preventDefault();
+    setSavingPrefs(true);
     setPrefsMsg(null);
-    const supabase = createSupabaseBrowserClient();
-    const { error } = await supabase.auth.updateUser({
-      data: {
-        full_name: fullName.trim(),
-        notify_blockers: notifyBlockers,
-        notify_approvals: notifyApprovals,
-        notify_payments: notifyPayments,
-      },
-    });
-    setPrefsMsg(error ? error.message : "Account preferences saved.");
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const { data, error } = await supabase.auth.updateUser({
+        data: {
+          full_name: fullName.trim(),
+          notify_blockers: notifyBlockers,
+          notify_approvals: notifyApprovals,
+          notify_payments: notifyPayments,
+        },
+      });
+      if (error) {
+        setPrefsMsg(error.message);
+        toast.error(error.message);
+        return;
+      }
+      const meta = data.user?.user_metadata ?? {};
+      if (typeof meta.full_name === "string") setFullName(meta.full_name);
+      if (typeof meta.notify_blockers === "boolean") setNotifyBlockers(meta.notify_blockers);
+      if (typeof meta.notify_approvals === "boolean") setNotifyApprovals(meta.notify_approvals);
+      if (typeof meta.notify_payments === "boolean") setNotifyPayments(meta.notify_payments);
+      setPrefsMsg("Preferences saved.");
+      toast.success("Account preferences saved.");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to save preferences.";
+      setPrefsMsg(msg);
+      toast.error(msg);
+    } finally {
+      setSavingPrefs(false);
+    }
   }
 
   async function handleStartMfa() {
@@ -226,100 +249,167 @@ export default function VendorProfilePage() {
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-zinc-100">
-                    <form onSubmit={handleSavePreferences} className="p-4 rounded-2xl bg-slate-50 border border-zinc-200/70 space-y-3 text-xs">
-                      <span className="inline-flex items-center gap-1.5 font-bold text-zinc-950">
-                        <Bell className="w-3.5 h-3.5 text-violet-600" />
-                        Profile &amp; Notifications
-                      </span>
-                      <input
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
-                        placeholder="Your full name"
-                        className="w-full px-3 py-2 rounded-xl bg-white border border-zinc-200"
-                      />
-                      <label className="flex items-center gap-2 text-zinc-700">
-                        <input
-                          type="checkbox"
-                          checked={notifyBlockers}
-                          onChange={(e) => setNotifyBlockers(e.target.checked)}
-                        />
-                        Alert on newly detected AR blockers
-                      </label>
-                      <label className="flex items-center gap-2 text-zinc-700">
-                        <input
-                          type="checkbox"
-                          checked={notifyApprovals}
-                          onChange={(e) => setNotifyApprovals(e.target.checked)}
-                        />
-                        Alert when draft approval is needed
-                      </label>
-                      <label className="flex items-center gap-2 text-zinc-700">
-                        <input
-                          type="checkbox"
-                          checked={notifyPayments}
-                          onChange={(e) => setNotifyPayments(e.target.checked)}
-                        />
-                        Alert on recorded payments
-                      </label>
-                      {prefsMsg && <p className="text-emerald-700">{prefsMsg}</p>}
+                    <form
+                      onSubmit={handleSavePreferences}
+                      className="p-5 rounded-3xl bg-slate-50/80 border border-zinc-200/80 flex flex-col justify-between gap-4 text-xs"
+                    >
+                      <div className="space-y-3.5">
+                        <div className="flex items-center justify-between">
+                          <span className="inline-flex items-center gap-2 font-bold text-zinc-950 text-sm">
+                            <span className="w-7 h-7 rounded-xl bg-violet-100 text-violet-700 flex items-center justify-center">
+                              <Bell className="w-3.5 h-3.5" />
+                            </span>
+                            Profile &amp; Notifications
+                          </span>
+                          {prefsMsg && (
+                            <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[10px] font-semibold text-emerald-700">
+                              {prefsMsg}
+                            </span>
+                          )}
+                        </div>
+
+                        <label className="block space-y-1">
+                          <span className="text-[11px] font-medium text-zinc-500">
+                            Display name
+                          </span>
+                          <input
+                            value={fullName}
+                            onChange={(e) => setFullName(e.target.value)}
+                            placeholder="Your full name"
+                            className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-950 focus:outline-none focus:border-zinc-950"
+                          />
+                        </label>
+
+                        <div className="space-y-2 pt-1">
+                          {[
+                            {
+                              label: "Newly detected AR blockers",
+                              checked: notifyBlockers,
+                              onToggle: () => setNotifyBlockers((v) => !v),
+                            },
+                            {
+                              label: "Draft approval required",
+                              checked: notifyApprovals,
+                              onToggle: () => setNotifyApprovals((v) => !v),
+                            },
+                            {
+                              label: "Recorded customer payments",
+                              checked: notifyPayments,
+                              onToggle: () => setNotifyPayments((v) => !v),
+                            },
+                          ].map((item) => (
+                            <button
+                              key={item.label}
+                              type="button"
+                              role="switch"
+                              aria-checked={item.checked}
+                              onClick={item.onToggle}
+                              className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-white border border-zinc-200/80 text-left cursor-pointer"
+                            >
+                              <span className="text-zinc-700 font-medium">{item.label}</span>
+                              <span
+                                className={`w-9 h-5 rounded-full p-0.5 transition-colors flex items-center ${
+                                  item.checked ? "bg-zinc-950 justify-end" : "bg-zinc-200 justify-start"
+                                }`}
+                              >
+                                <span
+                                  className={`w-4 h-4 rounded-full ${
+                                    item.checked ? "bg-[#c5f542]" : "bg-white"
+                                  }`}
+                                />
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
                       <button
                         type="submit"
-                        className="px-4 py-2 rounded-full bg-zinc-950 text-white font-semibold cursor-pointer"
+                        disabled={savingPrefs}
+                        className="w-full py-2.5 rounded-full bg-zinc-950 hover:bg-zinc-800 text-white font-semibold transition-colors cursor-pointer disabled:opacity-50"
                       >
-                        Save Preferences
+                        {savingPrefs ? "Saving..." : "Save Preferences"}
                       </button>
                     </form>
 
-                    <div className="p-4 rounded-2xl bg-slate-50 border border-zinc-200/70 space-y-3 text-xs">
-                      <span className="inline-flex items-center gap-1.5 font-bold text-zinc-950">
-                        <KeyRound className="w-3.5 h-3.5 text-emerald-600" />
-                        Two-Factor Authentication (2FA)
-                      </span>
+                    <div className="p-5 rounded-3xl bg-slate-50/80 border border-zinc-200/80 flex flex-col justify-between gap-4 text-xs">
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between">
+                          <span className="inline-flex items-center gap-2 font-bold text-zinc-950 text-sm">
+                            <span className="w-7 h-7 rounded-xl bg-[#c5f542] text-zinc-950 flex items-center justify-center">
+                              <KeyRound className="w-3.5 h-3.5" />
+                            </span>
+                            Two-Factor Auth (2FA)
+                          </span>
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${
+                              mfaEnabled
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : "bg-white text-zinc-500 border-zinc-200"
+                            }`}
+                          >
+                            {mfaEnabled ? "Active" : "Optional"}
+                          </span>
+                        </div>
+
+                        {mfaEnabled ? (
+                          <p className="text-emerald-700 font-medium leading-relaxed">
+                            ✓ TOTP Authenticator is active on your account and protects ledger approvals.
+                          </p>
+                        ) : qrCodeUri ? (
+                          <form id="mfa-verify-form" onSubmit={handleVerifyMfa} className="space-y-2.5">
+                            <img
+                              src={qrCodeUri}
+                              alt="2FA QR Code"
+                              className="w-28 h-28 rounded-xl border border-zinc-200 bg-white p-1"
+                            />
+                            <input
+                              required
+                              value={totpCode}
+                              onChange={(e) => setTotpCode(e.target.value)}
+                              placeholder="Enter 6-digit code"
+                              className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 font-mono"
+                            />
+                          </form>
+                        ) : (
+                          <div className="space-y-2 text-zinc-500 leading-relaxed">
+                            <p>
+                              Protect your organization ledger, approvals, and private document vault with TOTP authenticator verification.
+                            </p>
+                            <ul className="space-y-1 text-[11px] text-zinc-600">
+                              <li>• Works with Google Authenticator, 1Password, or Authy</li>
+                              <li>• Enforced via Supabase MFA challenge verification</li>
+                            </ul>
+                          </div>
+                        )}
+                        {mfaMsg && <p className="text-zinc-700 font-medium">{mfaMsg}</p>}
+                      </div>
+
                       {mfaEnabled ? (
-                        <div className="space-y-2">
-                          <p className="text-emerald-700 font-semibold">
-                            ✓ TOTP Authenticator is active on your account.
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => void handleDisableMfa()}
-                            className="px-4 py-2 rounded-full bg-white border border-rose-200 text-rose-600 font-semibold cursor-pointer"
-                          >
-                            Disable 2FA
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleDisableMfa()}
+                          className="w-full py-2.5 rounded-full bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 font-semibold cursor-pointer"
+                        >
+                          Disable 2FA
+                        </button>
                       ) : qrCodeUri ? (
-                        <form onSubmit={handleVerifyMfa} className="space-y-2">
-                          <img src={qrCodeUri} alt="2FA QR Code" className="w-28 h-28 rounded-xl border border-zinc-200 bg-white p-1" />
-                          <input
-                            required
-                            value={totpCode}
-                            onChange={(e) => setTotpCode(e.target.value)}
-                            placeholder="Enter 6-digit code"
-                            className="w-full px-3 py-2 rounded-xl bg-white border border-zinc-200 font-mono"
-                          />
-                          <button
-                            type="submit"
-                            className="px-4 py-2 rounded-full bg-zinc-950 text-white font-semibold cursor-pointer"
-                          >
-                            Verify &amp; Enable
-                          </button>
-                        </form>
+                        <button
+                          type="submit"
+                          form="mfa-verify-form"
+                          className="w-full py-2.5 rounded-full bg-zinc-950 hover:bg-zinc-800 text-white font-semibold cursor-pointer"
+                        >
+                          Verify &amp; Enable 2FA
+                        </button>
                       ) : (
-                        <div className="space-y-2">
-                          <p className="text-zinc-500">
-                            Protect your organization ledger with TOTP authenticator verification.
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => void handleStartMfa()}
-                            className="px-4 py-2 rounded-full bg-zinc-950 text-white font-semibold cursor-pointer"
-                          >
-                            Enable 2FA
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleStartMfa()}
+                          className="w-full py-2.5 rounded-full bg-zinc-950 hover:bg-zinc-800 text-white font-semibold cursor-pointer"
+                        >
+                          Enable 2FA
+                        </button>
                       )}
-                      {mfaMsg && <p className="text-zinc-700">{mfaMsg}</p>}
                     </div>
                   </div>
                 </>

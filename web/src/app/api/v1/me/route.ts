@@ -18,7 +18,7 @@ export async function GET() {
   }
 
   return okJson({
-    user: { id: auth.userId, email: auth.email },
+    user: { id: auth.userId, email: auth.email, name: auth.name },
     memberships: memberships ?? [],
   });
 }
