@@ -32,17 +32,39 @@ export async function POST(req: NextRequest) {
   }
 
   const { name, slug, country, default_currency, business_type } = parsed.data;
-  const { data: orgId, error } = await auth.supabase.rpc("create_organization", {
-    p_name: name,
-    p_slug: slug,
-    p_country: country,
-    p_currency: default_currency,
-    p_business_type: business_type,
-  });
+  let finalSlug = slug;
+  let orgId: string | null = null;
+  let lastError: { code?: string; message: string } | null = null;
 
-  if (error) {
-    return errJson("CREATE_ORG_FAILED", error.message, 400);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { data, error } = await auth.supabase.rpc("create_organization", {
+      p_name: name,
+      p_slug: finalSlug,
+      p_country: country,
+      p_currency: default_currency,
+      p_business_type: business_type,
+    });
+
+    if (!error) {
+      orgId = data as string;
+      lastError = null;
+      break;
+    }
+
+    lastError = error;
+    const isSlugCollision =
+      error.code === "23505" || error.message.includes("organizations_slug_key");
+    if (!isSlugCollision) {
+      break;
+    }
+
+    const suffix = Math.random().toString(36).slice(2, 6);
+    finalSlug = `${slug}-${suffix}`;
   }
 
-  return okJson({ id: orgId, name, slug, country, default_currency }, 201);
+  if (lastError) {
+    return errJson("CREATE_ORG_FAILED", lastError.message, 400);
+  }
+
+  return okJson({ id: orgId, name, slug: finalSlug, country, default_currency }, 201);
 }
