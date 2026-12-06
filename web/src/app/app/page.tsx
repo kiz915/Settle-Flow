@@ -1,681 +1,438 @@
 "use client";
 
-import React, { Suspense, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { motion } from "motion/react";
 import {
-  AlertTriangle,
+  CheckCircle2,
   CheckSquare,
-  Link2,
+  LogOut,
   Plus,
   Search,
+  ShieldCheck,
 } from "lucide-react";
-import { ApprovalQueueView } from "@/components/app/ApprovalQueueView";
-import { InvoicesCsvView } from "@/components/app/InvoicesCsvView";
 import { OutreachKitView } from "@/components/app/OutreachKitView";
-import { PlaybooksView } from "@/components/app/PlaybooksView";
-import {
-  apiAddManualInvoice,
-  apiApproveInvoice,
-  apiImportCsv,
-  apiMarkInvoicePaid,
-  apiRegenerateDraft,
-  apiResetWorkspace,
-  apiRunAutopilot,
-  apiSimulateReply,
-  apiUpdateChecklist,
-  apiUpdateSettings,
-  fetchWorkspace,
-} from "@/lib/api-client";
-import {
-  classifyBlocker,
-  generateReplyDraft,
-  parseCsvInvoices,
-} from "@/lib/ai-engine";
-import {
-  createSeedInvoices,
-  DEFAULT_SETTINGS,
-  SEED_ACTIVITIES,
-} from "@/lib/seed-data";
-import {
-  ActivityLog,
-  InvoiceItem,
-  PlaybookSettings,
-  ToneMode,
-} from "@/lib/types";
-import { cn, formatCurrency } from "@/lib/utils";
-import {
-  logChecklistUpdate,
-  logHumanTaskUpdate,
-  logDraftApproved,
-  logMarkPaid,
-  logToneChange,
-  logSimulateReply,
-} from "@/lib/audit";
-import { secureGetItem, secureSetItem, secureRemoveItem, STORAGE_KEYS } from "@/lib/secure-storage";
-import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { cn } from "@/lib/utils";
 
-type TabId = "overview" | "queue" | "invoices" | "outreach" | "playbooks";
+type TabId = "overview" | "invoices" | "blockers" | "outreach";
 
-function WorkspaceContent() {
-  const searchParams = useSearchParams();
-  const initialTab = (searchParams.get("tab") as TabId) || "overview";
+interface OrgSummary {
+  id: string;
+  name: string;
+  slug: string;
+  country: string;
+  default_currency: string;
+}
 
-  const [activeTab, setActiveTab] = useState<TabId>(
-    ["overview", "queue", "invoices", "outreach", "playbooks"].includes(initialTab)
-      ? initialTab
-      : "overview"
-  );
-  const [settings, setSettings] = useState<PlaybookSettings>(DEFAULT_SETTINGS);
-  const [invoices, setInvoices] = useState<InvoiceItem[]>(() =>
-    createSeedInvoices(DEFAULT_SETTINGS)
-  );
-  const [activities, setActivities] = useState<ActivityLog[]>(SEED_ACTIVITIES);
-  const [backendOnline, setBackendOnline] = useState(false);
-  const [hydrated, setHydrated] = useState(false);
+interface ClientRow {
+  id: string;
+  name: string;
+  tax_id: string | null;
+  payment_terms_days: number;
+}
+
+interface InvoiceRow {
+  id: string;
+  client_id: string;
+  invoice_number: string;
+  currency: string;
+  total: string;
+  due_date: string;
+  po_number: string | null;
+  workflow_status: string;
+  readiness_state: string;
+  payment_status: string;
+}
+
+interface BlockerRow {
+  id: string;
+  invoice_id: string;
+  category: string;
+  status: string;
+  summary: string;
+  draft_subject: string | null;
+  draft_body: string | null;
+}
+
+interface TaskRow {
+  id: string;
+  invoice_id: string;
+  title: string;
+  status: string;
+}
+
+interface PaymentRow {
+  id: string;
+  currency: string;
+  amount: string;
+  reference: string | null;
+}
+
+export default function DynamicWorkspacePage() {
+  const router = useRouter();
+  const [loading, setLoading] = useState(true);
+  const [userEmail, setUserEmail] = useState("");
+  const [orgs, setOrgs] = useState<OrgSummary[]>([]);
+  const [activeOrgId, setActiveOrgId] = useState<string>("");
+  const [role, setRole] = useState<string>("viewer");
+
+  const [clients, setClients] = useState<ClientRow[]>([]);
+  const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
+  const [blockers, setBlockers] = useState<BlockerRow[]>([]);
+  const [tasks, setTasks] = useState<TaskRow[]>([]);
+  const [payments, setPayments] = useState<PaymentRow[]>([]);
+
+  const [activeTab, setActiveTab] = useState<TabId>("overview");
   const [searchQuery, setSearchQuery] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
 
-  async function refreshFromBackend() {
-    try {
-      const snapshot = await fetchWorkspace();
-      setSettings(snapshot.settings);
-      setInvoices(snapshot.invoices);
-      setActivities(snapshot.activities);
-      setBackendOnline(true);
-    } catch {
-      // Keep current state
-    }
-  }
+  // Forms
+  const [clientName, setClientName] = useState("");
+  const [clientTaxId, setClientTaxId] = useState("");
+  const [invClientId, setInvClientId] = useState("");
+  const [invNumber, setInvNumber] = useState("INV-101");
+  const [invTotal, setInvTotal] = useState("25000.00");
+  const [invDueDate, setInvDueDate] = useState("2026-12-20");
+  const [invPo, setInvPo] = useState("");
 
-  useEffect(() => {
-    let active = true;
-    async function init() {
-      try {
-        const snapshot = await fetchWorkspace();
-        if (!active) return;
-        setSettings(snapshot.settings);
-        setInvoices(snapshot.invoices);
-        setActivities(snapshot.activities);
-        setBackendOnline(true);
-        setHydrated(true);
-        return;
-      } catch {
-        // Fallback to secure localStorage
-      }
+  const [replyInvoiceId, setReplyInvoiceId] = useState("");
+  const [replyText, setReplyText] = useState("");
 
-      try {
-        const stored = secureGetItem<{
-          settings?: PlaybookSettings;
-          invoices?: InvoiceItem[];
-          activities?: ActivityLog[];
-        }>(STORAGE_KEYS.WORKSPACE);
-        if (stored && active) {
-          if (stored.settings) setSettings(stored.settings);
-          if (stored.invoices) setInvoices(stored.invoices);
-          if (stored.activities) setActivities(stored.activities);
-        }
-      } catch {
-        // Ignore
-      }
-      if (active) setHydrated(true);
-    }
-    init();
-    return () => {
-      active = false;
+  const loadOverview = useCallback(async (orgId: string) => {
+    const res = await fetch(`/api/v1/organizations/${orgId}/overview`);
+    if (!res.ok) return;
+    const json = (await res.json()) as {
+      data?: {
+        role: string;
+        clients: ClientRow[];
+        invoices: InvoiceRow[];
+        blockers: BlockerRow[];
+        tasks: TaskRow[];
+        payments: PaymentRow[];
+      };
     };
+    if (!json.data) return;
+    setRole(json.data.role);
+    setClients(json.data.clients);
+    setInvoices(json.data.invoices);
+    setBlockers(json.data.blockers);
+    setTasks(json.data.tasks);
+    setPayments(json.data.payments);
+    if (json.data.clients[0]) {
+      setInvClientId((prev) => prev || json.data!.clients[0].id);
+    }
+    if (json.data.invoices[0]) {
+      setReplyInvoiceId((prev) => prev || json.data!.invoices[0].id);
+    }
   }, []);
 
   useEffect(() => {
-    if (!backendOnline) return;
-    const apiBase =
-      process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080/api/v1";
-    const es = new EventSource(`${apiBase}/workspace/stream`);
-    es.addEventListener("workspace-updated", () => {
-      void refreshFromBackend();
-    });
+    let active = true;
+    async function bootstrap() {
+      const meRes = await fetch("/api/v1/me");
+      if (meRes.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      const meJson = (await meRes.json()) as {
+        data?: {
+          user?: { email?: string };
+          memberships?: Array<{ organizations?: OrgSummary }>;
+        };
+      };
+      if (!active) return;
+
+      const userOrgs = (meJson.data?.memberships ?? [])
+        .map((m) => m.organizations)
+        .filter((o): o is OrgSummary => Boolean(o));
+
+      if (userOrgs.length === 0) {
+        router.replace("/onboarding");
+        return;
+      }
+
+      setUserEmail(meJson.data?.user?.email ?? "");
+      setOrgs(userOrgs);
+      setActiveOrgId(userOrgs[0].id);
+      await loadOverview(userOrgs[0].id);
+      if (active) setLoading(false);
+    }
+    void bootstrap();
     return () => {
-      es.close();
+      active = false;
     };
-  }, [backendOnline]);
+  }, [router, loadOverview]);
 
-  useEffect(() => {
-    if (!hydrated || backendOnline) return;
-    try {
-      secureSetItem(STORAGE_KEYS.WORKSPACE, { settings, invoices, activities });
-    } catch {
-      // Ignore
-    }
-  }, [hydrated, backendOnline, settings, invoices, activities]);
-
-  function pushActivity(entry: Omit<ActivityLog, "id" | "timestamp">) {
-    setActivities((prev) => [
-      { ...entry, id: `act-${Date.now()}`, timestamp: "Just now" },
-      ...prev.slice(0, 14),
-    ]);
+  async function handleSignOut() {
+    const supabase = createSupabaseBrowserClient();
+    await supabase.auth.signOut();
+    router.replace("/login");
   }
 
-  async function handleApproveSend(id: string, subject: string, body: string) {
-    if (backendOnline) {
-      try {
-        const updated = await apiApproveInvoice(id, subject, body);
-        setInvoices((prev) => prev.map((inv) => (inv.id === id ? updated : inv)));
-        await refreshFromBackend();
-        return;
-      } catch {
-        // Fall through
-      }
-    }
-
-    const targetInvoice = invoices.find((inv) => inv.id === id);
-    if (targetInvoice) {
-      logDraftApproved(targetInvoice, subject, body);
-    }
-
-    setInvoices((prev) =>
-      prev.map((inv) => {
-        if (inv.id !== id) return inv;
-        pushActivity({
-          type: "approved",
-          title: `Approved & sent follow-up for ${inv.invoiceNumber}`,
-          detail: `${inv.clientName} (${formatCurrency(inv.amount)})`,
-          amount: inv.amount,
-        });
-        return {
-          ...inv,
-          status: "sent",
-          draftSubject: subject,
-          draftBody: body,
-          thread: [
-            ...inv.thread,
-            {
-              id: `msg-${Date.now()}`,
-              sender: "vendor",
-              senderName: `${settings.senderName} (Approved)`,
-              timestamp: "Just now",
-              body: `Subject: ${subject}\n\n${body}`,
-            },
-          ],
-        };
-      })
-    );
-  }
-
-  async function handleMarkPaid(id: string) {
-    if (backendOnline) {
-      try {
-        const updated = await apiMarkInvoicePaid(id);
-        setInvoices((prev) => prev.map((inv) => (inv.id === id ? updated : inv)));
-        await refreshFromBackend();
-        return;
-      } catch {
-        // Fall through
-      }
-    }
-
-    const targetInvoice = invoices.find((inv) => inv.id === id);
-    if (targetInvoice) {
-      logMarkPaid(targetInvoice);
-    }
-
-    setInvoices((prev) =>
-      prev.map((inv) => {
-        if (inv.id !== id) return inv;
-        pushActivity({
-          type: "paid",
-          title: `${inv.invoiceNumber} marked Paid`,
-          detail: `Collected ${formatCurrency(inv.amount)} from ${inv.clientName}`,
-          amount: inv.amount,
-        });
-        return {
-          ...inv,
-          status: "paid",
-          daysOverdue: 0,
-          paidAt: "Just now",
-          thread: [
-            ...inv.thread,
-            {
-              id: `msg-${Date.now()}`,
-              sender: "ai_system",
-              senderName: "Payment Confirmed",
-              timestamp: "Just now",
-              body: `Payment settled: ${formatCurrency(inv.amount)} recorded.`,
-            },
-          ],
-        };
-      })
-    );
-  }
-
-  async function handleRegenerateTone(id: string, tone: ToneMode) {
-    if (backendOnline) {
-      try {
-        const updated = await apiRegenerateDraft(id, tone);
-        setInvoices((prev) => prev.map((inv) => (inv.id === id ? updated : inv)));
-        return;
-      } catch {
-        // Fall through
-      }
-    }
-
-    const target = invoices.find((i) => i.id === id);
-    if (!target) return;
-    logToneChange(target, tone);
-    const fallback = generateReplyDraft(target, tone, settings);
-    setInvoices((prev) =>
-      prev.map((inv) =>
-        inv.id === id
-          ? {
-              ...inv,
-              draftTone: tone,
-              draftSubject: fallback.subject,
-              draftBody: fallback.body,
-              confidence: fallback.confidence,
-            }
-          : inv
-      )
-    );
-  }
-
-  async function handleSimulateReply(id: string, replyText: string) {
-    if (backendOnline) {
-      try {
-        const updated = await apiSimulateReply(id, replyText);
-        setInvoices((prev) => prev.map((inv) => (inv.id === id ? updated : inv)));
-        await refreshFromBackend();
-        return;
-      } catch {
-        // Fall through
-      }
-    }
-
-    const blocker = classifyBlocker(replyText);
-    const targetInvoice = invoices.find((inv) => inv.id === id);
-    if (targetInvoice) {
-      logSimulateReply(targetInvoice, replyText, blocker);
-    }
-
-    setInvoices((prev) =>
-      prev.map((inv) => {
-        if (inv.id !== id) return inv;
-        const updated = { ...inv, blocker };
-        const draft = generateReplyDraft(updated, inv.draftTone, settings);
-        pushActivity({
-          type: blocker === "dispute_flagged" ? "dispute_flagged" : "reply_received",
-          title:
-            blocker === "dispute_flagged"
-              ? `Dispute flagged on ${inv.invoiceNumber}`
-              : `AP reply classified on ${inv.invoiceNumber}`,
-          detail: replyText,
-          amount: inv.amount,
-        });
-        return {
-          ...updated,
-          status: blocker === "dispute_flagged" ? "escalated" : "pending_approval",
-          draftSubject: draft.subject,
-          draftBody: draft.body,
-          confidence: draft.confidence,
-          thread: [
-            ...inv.thread,
-            {
-              id: `msg-${Date.now()}`,
-              sender: "client_ap",
-              senderName: `${inv.contactName} (Simulated AP)`,
-              timestamp: "Just now",
-              blockerDetected: blocker,
-              body: replyText,
-            },
-          ],
-        };
-      })
-    );
-  }
-
-  async function handleImportCsv(csvText: string): Promise<number> {
-    if (backendOnline) {
-      try {
-        const res = await apiImportCsv(csvText);
-        if (res.importedCount > 0) await refreshFromBackend();
-        return res.importedCount;
-      } catch {
-        // Fall through
-      }
-    }
-
-    const parsed = parseCsvInvoices(csvText, settings);
-    if (parsed.length === 0) return 0;
-    setInvoices((prev) => [...parsed, ...prev]);
-    pushActivity({
-      type: "imported",
-      title: `Imported ${parsed.length} overdue invoice(s)`,
-      detail: "Generated verified AI drafts ready for 1-click approval.",
+  async function handleCreateClient(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeOrgId || !clientName.trim()) return;
+    const res = await fetch(`/api/v1/organizations/${activeOrgId}/clients`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: clientName.trim(),
+        tax_id: clientTaxId.trim() || null,
+        payment_terms_days: 30,
+      }),
     });
-    return parsed.length;
+    if (res.ok) {
+      setClientName("");
+      setClientTaxId("");
+      setNotice("Client added to your organization database.");
+      await loadOverview(activeOrgId);
+    }
   }
 
-  function isValidEmail(email: string): boolean {
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    return emailRegex.test(email) && email.length <= 254;
-  }
-
-  async function handleAddManual(input: {
-    invoiceNumber: string;
-    clientName: string;
-    contactName: string;
-    contactEmail: string;
-    amount: number;
-    dueDate: string;
-  }) {
-    // Client-side validation
-    const trimmedInvoiceNumber = input.invoiceNumber.trim();
-    const trimmedClientName = input.clientName.trim();
-    const trimmedContactEmail = input.contactEmail.trim();
-
-    if (!trimmedInvoiceNumber) throw new Error("Invoice number is required");
-    if (!trimmedClientName) throw new Error("Client name is required");
-    if (!isValidEmail(trimmedContactEmail)) throw new Error("Valid email is required");
-    if (!Number.isFinite(input.amount) || input.amount <= 0 || input.amount > 10_000_000) {
-      throw new Error("Amount must be a positive number up to 10,000,000");
-    }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.dueDate)) {
-      throw new Error("Due date must be in YYYY-MM-DD format");
-    }
-
-    // Check for duplicate invoice number
-    const existingInvoice = invoices.find(
-      (inv) => inv.invoiceNumber.toLowerCase() === trimmedInvoiceNumber.toLowerCase()
-    );
-    if (existingInvoice) {
-      throw new Error(`Invoice ${trimmedInvoiceNumber} already exists`);
-    }
-
-    if (backendOnline) {
-      try {
-        await apiAddManualInvoice(input);
-        await refreshFromBackend();
-        return;
-      } catch {
-        // Fall through
-      }
-    }
-
-    const daysOverdue = Math.max(
-      1,
-      Math.round((Date.now() - new Date(input.dueDate).getTime()) / 86400000)
-    );
-    const draft = generateReplyDraft(
-      {
-        ...input,
-        daysOverdue: Number.isFinite(daysOverdue) ? daysOverdue : 14,
-        blocker: "general_nudge",
+  async function handleCreateInvoice(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeOrgId || !invClientId) return;
+    const activeOrg = orgs.find((o) => o.id === activeOrgId);
+    const res = await fetch(`/api/v1/organizations/${activeOrgId}/invoices`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": crypto.randomUUID(),
       },
-      "polite",
-      settings
+      body: JSON.stringify({
+        client_id: invClientId,
+        invoice_number: invNumber.trim(),
+        currency: activeOrg?.default_currency ?? "INR",
+        subtotal: invTotal,
+        tax_total: "0.00",
+        total: invTotal,
+        issue_date: new Date().toISOString().slice(0, 10),
+        due_date: invDueDate,
+        po_number: invPo.trim() || null,
+      }),
+    });
+    if (res.ok) {
+      setInvNumber(`INV-${Math.floor(102 + Math.random() * 800)}`);
+      setInvPo("");
+      setNotice("Invoice draft created via RPC & queued in event outbox.");
+      await loadOverview(activeOrgId);
+    } else {
+      const err = (await res.json()) as { error?: { message?: string } };
+      setNotice(err.error?.message ?? "Failed to create invoice");
+    }
+  }
+
+  async function handleValidateInvoice(invoiceId: string) {
+    if (!activeOrgId) return;
+    const res = await fetch(
+      `/api/v1/organizations/${activeOrgId}/invoices/${invoiceId}/validate`,
+      { method: "POST" }
     );
-
-    const newItem: InvoiceItem = {
-      id: `manual-${Date.now()}`,
-      ...input,
-      invoiceNumber: trimmedInvoiceNumber,
-      clientName: trimmedClientName,
-      contactEmail: trimmedContactEmail,
-      daysOverdue: Number.isFinite(daysOverdue) ? daysOverdue : 14,
-      status: "pending_approval",
-      blocker: "general_nudge",
-      draftSubject: draft.subject,
-      draftBody: draft.body,
-      draftTone: "polite",
-      confidence: draft.confidence,
-      thread: [
-        {
-          id: `msg-${Date.now()}`,
-          sender: "ai_system",
-          senderName: "SettleFlow Ingestion",
-          timestamp: "Just now",
-          body: `Added ${trimmedInvoiceNumber} (${formatCurrency(input.amount)}). Drafted polite initial check-in.`,
-        },
-      ],
-    };
-    setInvoices((prev) => [newItem, ...prev]);
+    if (res.ok) {
+      setNotice("Validation queued (202 Accepted) via request_invoice_validation RPC.");
+      await loadOverview(activeOrgId);
+    }
   }
 
-  async function handleSaveSettings(next: PlaybookSettings) {
-    if (backendOnline) {
-      try {
-        await apiUpdateSettings(next);
-        await refreshFromBackend();
-        return;
-      } catch {
-        // Fall through
+  async function handleIngestReply(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeOrgId || !replyInvoiceId || !replyText.trim()) return;
+    const res = await fetch(
+      `/api/v1/organizations/${activeOrgId}/emails/ingest-text`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          invoice_id: replyInvoiceId,
+          reply_text: replyText.trim(),
+        }),
       }
+    );
+    if (res.ok) {
+      setReplyText("");
+      setNotice("AP reply classified — blocker & human task saved.");
+      await loadOverview(activeOrgId);
     }
-    setSettings(next);
   }
 
-  async function handleUpdateChecklist(
-    id: string,
-    checklist: {
-      poRequired: boolean;
-      poVerified: boolean;
-      apContactVerified: boolean;
-      taxDocsOnFile: boolean;
-      portalRegistered: boolean;
-    }
-  ) {
-    if (backendOnline) {
-      try {
-        const updated = await apiUpdateChecklist(id, checklist);
-        setInvoices((prev) => prev.map((inv) => (inv.id === id ? updated : inv)));
-        await refreshFromBackend();
-        return;
-      } catch {
-        // Fall through
-      }
-    }
+  async function handleToggleTask(task: TaskRow) {
+    if (!activeOrgId) return;
+    const nextStatus = task.status === "done" ? "open" : "done";
+    await fetch(`/api/v1/organizations/${activeOrgId}/tasks/${task.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: nextStatus }),
+    });
+    await loadOverview(activeOrgId);
+  }
 
-    const targetInvoice = invoices.find((inv) => inv.id === id);
-    if (targetInvoice) {
-      logChecklistUpdate(targetInvoice, checklist);
-    }
-
-    setInvoices((prev) =>
-      prev.map((inv) => {
-        if (inv.id !== id) return inv;
-        const total = checklist.poRequired ? 4 : 3;
-        let passed = 0;
-        if (checklist.poRequired && checklist.poVerified) passed++;
-        if (checklist.apContactVerified) passed++;
-        if (checklist.taxDocsOnFile) passed++;
-        if (checklist.portalRegistered) passed++;
-        const score = Math.round((passed * 100) / total);
-        return {
-          ...inv,
-          ...checklist,
-          readinessScore: score,
-          preSendBlocked: score < 100,
-        };
-      })
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#f6f6f7] flex items-center justify-center text-xs text-zinc-500">
+        Verifying session &amp; loading your isolated organization database...
+      </div>
     );
   }
 
-  async function handleResetDemo() {
-    if (backendOnline) {
-      try {
-        const snapshot = await apiResetWorkspace();
-        setSettings(snapshot.settings);
-        setInvoices(snapshot.invoices);
-        setActivities(snapshot.activities);
-        return;
-      } catch {
-        // Fall through
-      }
-    }
-    setSettings(DEFAULT_SETTINGS);
-    setInvoices(createSeedInvoices(DEFAULT_SETTINGS));
-    setActivities(SEED_ACTIVITIES);
-    secureRemoveItem(STORAGE_KEYS.WORKSPACE);
-  }
+  const activeOrg = orgs.find((o) => o.id === activeOrgId) ?? orgs[0];
+  const currencySymbol = activeOrg?.default_currency === "INR" ? "₹" : "$";
+  const openInvoices = invoices.filter((i) => i.payment_status !== "paid");
+  const totalOpen = openInvoices.reduce((s, i) => s + Number(i.total || 0), 0);
+  const totalCollected = payments.reduce((s, p) => s + Number(p.amount || 0), 0);
+  const readyCount = openInvoices.filter((i) => i.po_number).length;
 
-  async function handleRunAutopilot() {
-    if (backendOnline) {
-      try {
-        await apiRunAutopilot();
-        await refreshFromBackend();
-        return;
-      } catch {
-        // Fall through
-      }
-    }
-  }
-
-  const openInvoices = invoices.filter((i) => i.status !== "paid");
-  const paidInvoices = invoices.filter((i) => i.status === "paid");
-  const totalOverdue = openInvoices.reduce((sum, i) => sum + i.amount, 0);
-  const totalCollected = paidInvoices.reduce((sum, i) => sum + i.amount, 0);
-  const readyCount = openInvoices.filter((i) => !i.preSendBlocked).length;
-
-  const filteredOverviewInvoices = openInvoices.filter(
-    (inv) =>
-      inv.clientName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      inv.invoiceNumber.toLowerCase().includes(searchQuery.toLowerCase())
+  const filteredInvoices = invoices.filter(
+    (i) =>
+      i.invoice_number.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (i.po_number ?? "").toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  const navItems: Array<{ id: TabId; label: string }> = [
-    { id: "overview", label: "Overview" },
-    { id: "queue", label: "Approval Queue" },
-    { id: "invoices", label: "Invoices & CSV" },
-    { id: "outreach", label: "Outreach" },
-    { id: "playbooks", label: "Playbooks" },
-  ];
+  const clientMap = Object.fromEntries(clients.map((c) => [c.id, c.name]));
 
   return (
     <div className="min-h-screen bg-[#f6f6f7] text-zinc-950">
-      {/* Corebit Top Navigation Bar (matching Screen Recording MP4) */}
+      {/* Corebit Top Nav */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-zinc-200/70">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <Link href="/" className="flex items-center gap-2.5">
-              <span className="w-8 h-8 rounded-xl bg-[#c5f542] flex items-center justify-center text-zinc-950 shadow-xs">
+              <span className="w-8 h-8 rounded-xl bg-[#c5f542] flex items-center justify-center text-zinc-950">
                 <CheckSquare className="w-4 h-4" />
               </span>
               <span className="font-bold text-base tracking-tight text-zinc-950">
                 SettleFlow
               </span>
             </Link>
-            <span
-              className={cn(
-                "hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold",
-                backendOnline
-                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                  : "bg-amber-50 text-amber-700 border border-amber-200"
-              )}
-            >
-              <span
-                className={cn(
-                  "w-1.5 h-1.5 rounded-full",
-                  backendOnline ? "bg-emerald-500 animate-pulse" : "bg-amber-500"
-                )}
-              />
-              {backendOnline ? "LIVE SSE" : "LOCAL"}
+            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <ShieldCheck className="w-3 h-3" />
+              RLS Isolated • {role}
             </span>
           </div>
 
-          <nav className="hidden md:flex items-center gap-6 text-xs font-medium text-zinc-500">
-            {navItems.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={cn(
-                  "transition-colors cursor-pointer",
-                  activeTab === item.id
-                    ? "text-zinc-950 font-semibold"
-                    : "hover:text-zinc-950"
-                )}
-              >
-                {item.label}
-              </button>
-            ))}
-          </nav>
-
           <div className="flex items-center gap-2.5">
+            <select
+              aria-label="Select organization"
+              value={activeOrgId}
+              onChange={(e) => {
+                setActiveOrgId(e.target.value);
+                void loadOverview(e.target.value);
+              }}
+              className="px-3 py-1.5 rounded-full bg-zinc-100 text-xs font-semibold text-zinc-900"
+            >
+              {orgs.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name} ({o.default_currency})
+                </option>
+              ))}
+            </select>
+            <Link
+              href="/onboarding"
+              className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-zinc-100 hover:bg-zinc-200 text-xs font-semibold text-zinc-800"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              New Org
+            </Link>
             <Link
               href="/profile"
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-zinc-100 hover:bg-zinc-200 text-xs font-semibold text-zinc-800 transition-colors"
+              className="hidden sm:inline-flex px-3 py-1.5 rounded-full bg-zinc-100 hover:bg-zinc-200 text-xs font-semibold text-zinc-800"
             >
-              <span>Vendor Profile</span>
+              Profile
             </Link>
             <button
               type="button"
-              onClick={handleRunAutopilot}
-              className="px-4 py-2 rounded-full bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold transition-colors cursor-pointer"
+              onClick={handleSignOut}
+              aria-label="Sign out"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-zinc-950 text-white text-xs font-semibold cursor-pointer"
             >
-              Run Safe-20%
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Sign out</span>
             </button>
           </div>
         </div>
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-        {/* Corebit Hero Split Header (matching 00:02 of MP4) */}
+        {notice && (
+          <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs font-medium text-emerald-800 flex items-center justify-between">
+            <span>{notice}</span>
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              className="text-emerald-700 font-bold cursor-pointer"
+            >
+              ×
+            </button>
+          </div>
+        )}
+
+        {/* Hero Split */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
           <div className="lg:col-span-7 space-y-4">
             <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-zinc-950">
-              Every Invoice Counts
+              {activeOrg?.name}
             </h1>
             <p className="text-xs sm:text-sm text-zinc-500 max-w-xl leading-relaxed">
-              See which blockers slow down your cash flow and where readiness is
-              missing. Catch POs, W-9/GST docs, and wrong AP contacts before
-              sending.
+              Signed in as <span className="font-mono text-zinc-800">{userEmail}</span>.
+              All clients, invoices, blockers, and tasks below belong strictly to your
+              organization via Supabase Row Level Security.
             </p>
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
               <button
                 type="button"
-                onClick={() => setActiveTab("queue")}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold transition-colors cursor-pointer"
+                onClick={() => setActiveTab("blockers")}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-zinc-950 text-white text-xs font-semibold cursor-pointer"
               >
-                <span>Queue</span>
+                <span>Open Blockers</span>
                 <span className="w-5 h-5 rounded-full bg-rose-500 text-white text-[10px] font-mono flex items-center justify-center">
-                  {openInvoices.length}
+                  {blockers.length}
                 </span>
               </button>
               <button
                 type="button"
-                onClick={() => setActiveTab("queue")}
-                className="px-4 py-2 rounded-full bg-[#c5f542] hover:brightness-95 text-zinc-950 text-xs font-semibold transition-all cursor-pointer"
+                onClick={() => setActiveTab("invoices")}
+                className="px-4 py-2 rounded-full bg-[#c5f542] text-zinc-950 text-xs font-semibold cursor-pointer"
               >
-                View recommendations
+                + Add Client / Invoice
               </button>
             </div>
           </div>
 
-          {/* Right Blue/Periwinkle Hero Card (matching "+2.14k" Potential Savings card in MP4) */}
           <div className="lg:col-span-5">
-            <div className="relative rounded-3xl overflow-hidden bg-gradient-to-br from-sky-400 via-indigo-400 to-violet-400 p-6 text-white shadow-[var(--shadow-card)]">
+            <div className="rounded-3xl bg-gradient-to-br from-sky-400 via-indigo-400 to-violet-400 p-6 text-white shadow-[var(--shadow-card)]">
               <div className="flex items-start justify-between">
                 <div>
                   <p className="text-xs font-semibold text-white/90">
-                    Open Overdue AR
+                    Open Receivables
                   </p>
                   <p className="text-[11px] text-white/80 mt-0.5">
-                    +{paidInvoices.length} settled • 100% ledger-locked
+                    {openInvoices.length} open • {clients.length} client(s)
                   </p>
                 </div>
-                <span className="px-2.5 py-1 rounded-full bg-white/20 backdrop-blur-md text-[10px] font-mono font-semibold">
-                  {settings.companyName}
+                <span className="px-2.5 py-1 rounded-full bg-white/20 text-[10px] font-mono font-semibold">
+                  {activeOrg?.default_currency}
                 </span>
               </div>
               <p className="font-mono tabular-money text-4xl sm:text-5xl font-bold tracking-tight mt-6">
-                {formatCurrency(totalOverdue)}
+                {currencySymbol}
+                {totalOpen.toLocaleString("en-US", { maximumFractionDigits: 0 })}
               </p>
             </div>
           </div>
         </div>
 
-        {/* Sub-Tab Bar + Search (matching 00:02–00:03 of MP4) */}
+        {/* Sub-Tab Bar + Search */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200/80 pb-3">
           <div className="flex items-center gap-6 overflow-x-auto">
-            {navItems.map((item) => {
+            {(
+              [
+                { id: "overview", label: "Overview" },
+                { id: "invoices", label: "Clients & Invoices" },
+                { id: "blockers", label: "Blockers & Tasks" },
+                { id: "outreach", label: "Outreach Kit" },
+              ] as Array<{ id: TabId; label: string }>
+            ).map((item) => {
               const active = activeTab === item.id;
               return (
                 <button
@@ -683,14 +440,14 @@ function WorkspaceContent() {
                   type="button"
                   onClick={() => setActiveTab(item.id)}
                   className={cn(
-                    "relative pb-2 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer",
+                    "relative pb-2 text-xs font-semibold whitespace-nowrap cursor-pointer",
                     active ? "text-zinc-950" : "text-zinc-500 hover:text-zinc-950"
                   )}
                 >
                   {item.label}
                   {active && (
                     <motion.span
-                      layoutId="corebit-subtab"
+                      layoutId="corebit-dynamic-tab"
                       className="absolute bottom-0 inset-x-0 h-0.5 bg-zinc-950 rounded-full"
                     />
                   )}
@@ -703,341 +460,341 @@ function WorkspaceContent() {
             <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              aria-label="Search invoices, clients, or PO"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search invoices, clients, or PO#..."
+              placeholder="Search invoice # or PO#..."
               className="w-full pl-9 pr-3.5 py-2 rounded-full bg-white border border-zinc-200 text-xs text-zinc-950 focus:outline-none focus:border-zinc-950"
             />
           </div>
         </div>
 
         {activeTab === "overview" && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-            {/* Left Tall Card: Collected & Area Chart (matching Compute Spend card in MP4) */}
-            <div className="lg:col-span-5 rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] flex flex-col justify-between space-y-6">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold text-zinc-950">
-                  Collected Cash
-                </h2>
-                <div className="flex items-center gap-1.5">
-                  <Link
-                    href="/profile"
-                    aria-label="Vendor profile"
-                    className="w-7 h-7 rounded-full bg-zinc-100 hover:bg-zinc-200 flex items-center justify-center text-zinc-600"
-                  >
-                    <Link2 className="w-3.5 h-3.5" />
-                  </Link>
-                  <button
-                    type="button"
-                    aria-label="Add invoice"
-                    onClick={() => setActiveTab("invoices")}
-                    className="w-7 h-7 rounded-full bg-zinc-100 hover:bg-zinc-200 flex items-center justify-center text-zinc-600 cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="lg:col-span-5 rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] flex flex-col justify-between space-y-5">
               <div>
-                <p className="text-[11px] text-zinc-400">Total settled</p>
-                <p className="font-mono tabular-money text-3xl sm:text-4xl font-bold text-zinc-950 mt-1">
-                  {formatCurrency(totalCollected)}
+                <p className="text-xs font-semibold text-zinc-500">Collected Cash</p>
+                <p className="font-mono tabular-money text-3xl font-bold text-zinc-950 mt-1">
+                  {currencySymbol}
+                  {totalCollected.toLocaleString("en-US", { maximumFractionDigits: 0 })}
                 </p>
                 <p className="text-xs text-emerald-600 font-semibold mt-1">
-                  +{paidInvoices.length} invoices cleared cleanly
+                  {payments.length} recorded payment(s)
                 </p>
               </div>
 
-              {/* Pastel Pink-to-Sky Area Chart matching MP4 */}
-              <div className="relative pt-4">
-                <svg viewBox="0 0 280 90" className="w-full h-28 overflow-visible">
-                  <defs>
-                    <linearGradient id="corebitPinkSky" x1="0" y1="0" x2="1" y2="0">
-                      <stop offset="0%" stopColor="#f9a8d4" stopOpacity="0.45" />
-                      <stop offset="55%" stopColor="#c4b5fd" stopOpacity="0.4" />
-                      <stop offset="100%" stopColor="#7dd3fc" stopOpacity="0.45" />
-                    </linearGradient>
-                  </defs>
-                  <path
-                    d="M0 72 Q 40 48, 75 58 T 145 36 T 215 44 T 280 20 L 280 90 L 0 90 Z"
-                    fill="url(#corebitPinkSky)"
-                  />
-                  <motion.path
-                    initial={{ pathLength: 0 }}
-                    animate={{ pathLength: 1 }}
-                    transition={{ duration: 1.1, ease: "easeOut" }}
-                    d="M0 72 Q 40 48, 75 58 T 145 36 T 215 44 T 280 20"
-                    fill="none"
-                    stroke="#18181b"
-                    strokeWidth="2"
-                  />
-                  {[
-                    { cx: 0, cy: 72 },
-                    { cx: 75, cy: 58 },
-                    { cx: 145, cy: 36 },
-                    { cx: 215, cy: 44 },
-                    { cx: 280, cy: 20 },
-                  ].map((pt, i) => (
-                    <circle
-                      key={i}
-                      cx={pt.cx}
-                      cy={pt.cy}
-                      r="3.5"
-                      fill="#ffffff"
-                      stroke="#18181b"
-                      strokeWidth="2"
-                    />
-                  ))}
-                </svg>
-                <div className="flex justify-between text-[10px] font-mono text-zinc-400 pt-2">
-                  <span>W1</span>
-                  <span>W2</span>
-                  <span>W3</span>
-                  <span>W4</span>
-                  <span>Now</span>
+              <div className="space-y-2.5 pt-3 border-t border-zinc-100 text-xs">
+                <div className="flex justify-between">
+                  <span className="font-mono font-bold">{clients.length}</span>
+                  <span className="text-zinc-500">Clients in org database</span>
                 </div>
-              </div>
-
-              <div className="space-y-2.5 pt-2 border-t border-zinc-100 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono font-bold text-zinc-950">
-                    {openInvoices.length}
-                  </span>
-                  <span className="text-zinc-500">Active overdue invoices</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="font-mono font-bold text-zinc-950">
-                    {readyCount}
-                  </span>
-                  <span className="text-zinc-500">100% pre-send ready</span>
+                <div className="flex justify-between">
+                  <span className="font-mono font-bold">{tasks.filter((t) => t.status === "open").length}</span>
+                  <span className="text-zinc-500">Open human tasks</span>
                 </div>
               </div>
             </div>
 
-            {/* Right Column: Top 2 Cards + Bottom Table (matching 00:03–00:08 of MP4) */}
             <div className="lg:col-span-7 flex flex-col gap-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                {/* Lavender Draft Activity Card */}
-                <div className="rounded-3xl bg-gradient-to-br from-indigo-200/80 via-violet-200/80 to-purple-200/80 p-6 flex flex-col justify-between min-h-[168px]">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-zinc-800">
-                      Copilot Activity
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab("queue")}
-                      aria-label="Open queue"
-                      className="w-7 h-7 rounded-full bg-white/80 hover:bg-white flex items-center justify-center text-zinc-900 cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  <div className="flex items-end justify-between gap-2 pt-4">
-                    <div>
-                      <p className="text-[11px] text-zinc-600">
-                        Events logged
-                      </p>
-                      <p className="font-mono tabular-money text-3xl font-bold text-zinc-950 mt-0.5">
-                        {activities.length}
-                      </p>
-                    </div>
-                    <span className="px-2.5 py-1 rounded-full bg-zinc-950 text-white text-[10px] font-mono font-semibold">
-                      Safe-20%
-                    </span>
-                  </div>
+                <div className="rounded-3xl bg-gradient-to-br from-indigo-200/80 via-violet-200/80 to-purple-200/80 p-6 flex flex-col justify-between min-h-[150px]">
+                  <span className="text-xs font-semibold text-zinc-800">
+                    Active Blockers
+                  </span>
+                  <p className="font-mono tabular-money text-3xl font-bold text-zinc-950">
+                    {blockers.filter((b) => b.status === "open").length}
+                  </p>
                 </div>
 
-                {/* Lime-Green 6x2 Readiness Tile Grid (matching "7 GPUs Available to pause" in MP4) */}
-                <div className="rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] flex flex-col justify-between min-h-[168px]">
+                <div className="rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] flex flex-col justify-between min-h-[150px]">
                   <div className="flex items-baseline gap-2">
                     <span className="font-mono tabular-money text-2xl font-bold text-zinc-950">
                       {readyCount} Ready
                     </span>
-                    <span className="text-[11px] text-zinc-400">
-                      Pre-send verified
-                    </span>
+                    <span className="text-[11px] text-zinc-400">with PO#</span>
                   </div>
-
-                  <div className="grid grid-cols-6 gap-1.5 pt-3">
+                  <div className="grid grid-cols-6 gap-1.5 pt-2">
                     {Array.from({ length: 12 }).map((_, idx) => {
                       const inv = openInvoices[idx];
-                      const isReady = inv ? !inv.preSendBlocked : false;
+                      const ok = Boolean(inv?.po_number);
                       return (
-                        <button
+                        <div
                           key={idx}
-                          type="button"
-                          title={
-                            inv
-                              ? `${inv.invoiceNumber}: ${inv.readinessScore ?? 80}%`
-                              : "Empty slot"
-                          }
-                          onClick={() => setActiveTab("queue")}
                           className={cn(
-                            "h-8 rounded-lg flex items-center justify-center transition-transform hover:scale-105 cursor-pointer",
-                            isReady
-                              ? "bg-[#c5f542]"
-                              : inv
-                                ? "bg-violet-100"
-                                : "bg-zinc-100"
+                            "h-7 rounded-lg",
+                            ok ? "bg-[#c5f542]" : inv ? "bg-violet-100" : "bg-zinc-100"
                           )}
-                        >
-                          <span
-                            className={cn(
-                              "w-2.5 h-2.5 rounded-xs border",
-                              isReady
-                                ? "border-zinc-800/30 bg-white/40"
-                                : "border-zinc-300"
-                            )}
-                          />
-                        </button>
+                        />
                       );
                     })}
                   </div>
                 </div>
               </div>
 
-              {/* Bottom Minimalist Readiness Table (matching Workload / Utilization / Cost table in MP4) */}
-              <div className="rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] flex-1">
-                <div className="grid grid-cols-12 text-[11px] font-medium text-zinc-400 pb-3 border-b border-zinc-100">
-                  <span className="col-span-5">Client</span>
-                  <span className="col-span-2">Invoice</span>
-                  <span className="col-span-3">Readiness</span>
-                  <span className="col-span-2 text-right">Amount</span>
-                </div>
-
-                <div className="divide-y divide-zinc-100">
-                  {filteredOverviewInvoices.slice(0, 5).map((inv) => {
-                    const score = inv.readinessScore ?? 80;
-                    return (
-                      <button
+              <div className="rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)]">
+                {filteredInvoices.length === 0 ? (
+                  <div className="text-center py-6 space-y-2">
+                    <p className="text-sm font-semibold text-zinc-950">
+                      Your organization database is clean
+                    </p>
+                    <p className="text-xs text-zinc-500">
+                      Add your first client and invoice in Clients &amp; Invoices.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-zinc-100">
+                    {filteredInvoices.slice(0, 5).map((inv) => (
+                      <div
                         key={inv.id}
-                        type="button"
-                        onClick={() => setActiveTab("queue")}
-                        className="w-full grid grid-cols-12 items-center py-3 text-left hover:bg-slate-50/80 transition-colors cursor-pointer"
+                        className="grid grid-cols-12 items-center py-2.5 text-xs"
                       >
-                        <span className="col-span-5 text-xs font-semibold text-zinc-950 truncate pr-2">
-                          {inv.clientName}
+                        <span className="col-span-5 font-semibold text-zinc-950 truncate">
+                          {clientMap[inv.client_id] ?? "Client"}
                         </span>
-                        <span className="col-span-2 font-mono text-[11px] text-zinc-500">
-                          {inv.invoiceNumber}
+                        <span className="col-span-3 font-mono text-zinc-500">
+                          {inv.invoice_number}
                         </span>
-                        <div className="col-span-3 flex items-center gap-2 pr-2">
-                          <span className="font-mono text-[11px] text-zinc-600 w-8">
-                            {score}%
-                          </span>
-                          <div className="flex-1 h-1.5 rounded-full bg-zinc-100 overflow-hidden">
-                            <div
-                              className={cn(
-                                "h-full rounded-full",
-                                score >= 100
-                                  ? "bg-[#9be31d]"
-                                  : score >= 75
-                                    ? "bg-amber-400"
-                                    : "bg-rose-400"
-                              )}
-                              style={{ width: `${score}%` }}
-                            />
-                          </div>
-                        </div>
-                        <span className="col-span-2 text-right font-mono tabular-money text-xs font-semibold text-zinc-950">
-                          {formatCurrency(inv.amount)}
+                        <span className="col-span-2 text-zinc-600">
+                          {inv.po_number ? "PO Ready" : "No PO"}
                         </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                        <span className="col-span-2 text-right font-mono tabular-money font-semibold">
+                          {currencySymbol}
+                          {Number(inv.total).toLocaleString("en-US")}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>
         )}
 
-        {activeTab === "queue" && (
-          <ErrorBoundary
-            fallback={
-              <div className="rounded-3xl bg-white border border-zinc-200/80 p-8 text-center space-y-3 shadow-[var(--shadow-card)]">
-                <AlertTriangle className="w-10 h-10 text-amber-500 mx-auto" />
-                <h3 className="text-lg font-bold text-zinc-950">Approval Queue Unavailable</h3>
-                <p className="text-sm text-zinc-500">Unable to load the approval queue. Please try switching tabs or refreshing.</p>
-              </div>
-            }
-          >
-            <ApprovalQueueView
-              invoices={invoices}
-              onApproveSend={handleApproveSend}
-              onMarkPaid={handleMarkPaid}
-              onRegenerateTone={handleRegenerateTone}
-              onSimulateReply={handleSimulateReply}
-              onUpdateChecklist={handleUpdateChecklist}
-            />
-          </ErrorBoundary>
-        )}
-
         {activeTab === "invoices" && (
-          <ErrorBoundary
-            fallback={
-              <div className="rounded-3xl bg-white border border-zinc-200/80 p-8 text-center space-y-3 shadow-[var(--shadow-card)]">
-                <AlertTriangle className="w-10 h-10 text-amber-500 mx-auto" />
-                <h3 className="text-lg font-bold text-zinc-950">Invoices View Unavailable</h3>
-                <p className="text-sm text-zinc-500">Unable to load the invoices view. Please try switching tabs or refreshing.</p>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <form
+              onSubmit={handleCreateClient}
+              className="lg:col-span-5 rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] space-y-3"
+            >
+              <h3 className="text-sm font-bold text-zinc-950">1. Add Client</h3>
+              <input
+                required
+                value={clientName}
+                onChange={(e) => setClientName(e.target.value)}
+                placeholder="Client company name *"
+                className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-zinc-200 text-xs"
+              />
+              <input
+                value={clientTaxId}
+                onChange={(e) => setClientTaxId(e.target.value)}
+                placeholder="GSTIN / Tax ID (optional)"
+                className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-zinc-200 text-xs"
+              />
+              <button
+                type="submit"
+                className="px-5 py-2 rounded-full bg-zinc-950 text-white text-xs font-semibold cursor-pointer"
+              >
+                Save Client
+              </button>
+            </form>
+
+            <form
+              onSubmit={handleCreateInvoice}
+              className="lg:col-span-7 rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] space-y-3"
+            >
+              <h3 className="text-sm font-bold text-zinc-950">
+                2. Create Invoice Draft (RPC + Idempotency)
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <select
+                  required
+                  value={invClientId}
+                  onChange={(e) => setInvClientId(e.target.value)}
+                  className="px-3.5 py-2 rounded-xl bg-slate-50 border border-zinc-200 text-xs"
+                >
+                  <option value="">Select client...</option>
+                  {clients.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  required
+                  value={invNumber}
+                  onChange={(e) => setInvNumber(e.target.value)}
+                  placeholder="Invoice #"
+                  className="px-3.5 py-2 rounded-xl bg-slate-50 border border-zinc-200 text-xs"
+                />
+                <input
+                  required
+                  value={invTotal}
+                  onChange={(e) => setInvTotal(e.target.value)}
+                  placeholder="Amount (e.g. 25000.00)"
+                  className="px-3.5 py-2 rounded-xl bg-slate-50 border border-zinc-200 text-xs"
+                />
+                <input
+                  type="date"
+                  required
+                  value={invDueDate}
+                  onChange={(e) => setInvDueDate(e.target.value)}
+                  className="px-3.5 py-2 rounded-xl bg-slate-50 border border-zinc-200 text-xs"
+                />
+                <input
+                  value={invPo}
+                  onChange={(e) => setInvPo(e.target.value)}
+                  placeholder="PO Number (optional)"
+                  className="px-3.5 py-2 rounded-xl bg-slate-50 border border-zinc-200 text-xs sm:col-span-2"
+                />
               </div>
-            }
-          >
-            <InvoicesCsvView
-              invoices={invoices}
-              onImportCsv={handleImportCsv}
-              onAddManual={handleAddManual}
-              onMarkPaid={handleMarkPaid}
-            />
-          </ErrorBoundary>
+              <button
+                type="submit"
+                disabled={clients.length === 0}
+                className="px-5 py-2 rounded-full bg-zinc-950 text-white text-xs font-semibold cursor-pointer disabled:opacity-40"
+              >
+                Create Invoice Draft
+              </button>
+            </form>
+
+            <div className="lg:col-span-12 rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-zinc-100 text-zinc-400 font-mono uppercase">
+                    <th className="py-2.5">Invoice</th>
+                    <th className="py-2.5">Client</th>
+                    <th className="py-2.5">Amount</th>
+                    <th className="py-2.5">Due</th>
+                    <th className="py-2.5">PO</th>
+                    <th className="py-2.5 text-right">Validation</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100">
+                  {filteredInvoices.map((inv) => (
+                    <tr key={inv.id}>
+                      <td className="py-3 font-mono font-semibold">{inv.invoice_number}</td>
+                      <td className="py-3">{clientMap[inv.client_id] ?? "Client"}</td>
+                      <td className="py-3 font-mono tabular-money font-semibold">
+                        {currencySymbol}
+                        {Number(inv.total).toLocaleString("en-US")}
+                      </td>
+                      <td className="py-3 text-zinc-500">{inv.due_date}</td>
+                      <td className="py-3">{inv.po_number ?? "Missing"}</td>
+                      <td className="py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => void handleValidateInvoice(inv.id)}
+                          className="px-3 py-1 rounded-full bg-violet-100 hover:bg-violet-200 text-violet-800 font-semibold cursor-pointer"
+                        >
+                          Queue Validation
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
         )}
 
-        {activeTab === "outreach" && (
-          <ErrorBoundary
-            fallback={
-              <div className="rounded-3xl bg-white border border-zinc-200/80 p-8 text-center space-y-3 shadow-[var(--shadow-card)]">
-                <AlertTriangle className="w-10 h-10 text-amber-500 mx-auto" />
-                <h3 className="text-lg font-bold text-zinc-950">Outreach Kit Unavailable</h3>
-                <p className="text-sm text-zinc-500">Unable to load the outreach kit. Please try switching tabs or refreshing.</p>
+        {activeTab === "blockers" && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <form
+              onSubmit={handleIngestReply}
+              className="lg:col-span-5 rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] space-y-3"
+            >
+              <h3 className="text-sm font-bold text-zinc-950">
+                Paste AP Reply &amp; Classify Blocker
+              </h3>
+              <select
+                required
+                value={replyInvoiceId}
+                onChange={(e) => setReplyInvoiceId(e.target.value)}
+                className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-zinc-200 text-xs"
+              >
+                <option value="">Select invoice...</option>
+                {invoices.map((i) => (
+                  <option key={i.id} value={i.id}>
+                    {i.invoice_number} ({currencySymbol}
+                    {i.total})
+                  </option>
+                ))}
+              </select>
+              <textarea
+                required
+                rows={4}
+                value={replyText}
+                onChange={(e) => setReplyText(e.target.value)}
+                placeholder="Paste client AP email reply (e.g., Missing PO# or Need GST doc)..."
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-zinc-200 text-xs"
+              />
+              <button
+                type="submit"
+                disabled={invoices.length === 0}
+                className="px-5 py-2 rounded-full bg-zinc-950 text-white text-xs font-semibold cursor-pointer disabled:opacity-40"
+              >
+                Classify &amp; Draft Fix
+              </button>
+            </form>
+
+            <div className="lg:col-span-7 space-y-4">
+              <div className="rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] space-y-3">
+                <h3 className="text-sm font-bold text-zinc-950">Human Action Tasks</h3>
+                {tasks.length === 0 ? (
+                  <p className="text-xs text-zinc-400">No open human tasks yet.</p>
+                ) : (
+                  tasks.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => void handleToggleTask(t)}
+                      className="w-full flex items-center justify-between p-3 rounded-2xl bg-slate-50 border border-zinc-200/70 text-left text-xs cursor-pointer"
+                    >
+                      <span
+                        className={cn(
+                          "font-medium",
+                          t.status === "done" && "line-through text-zinc-400"
+                        )}
+                      >
+                        {t.title}
+                      </span>
+                      <CheckCircle2
+                        className={cn(
+                          "w-4 h-4 shrink-0",
+                          t.status === "done" ? "text-emerald-600" : "text-zinc-300"
+                        )}
+                      />
+                    </button>
+                  ))
+                )}
               </div>
-            }
-          >
-            <OutreachKitView />
-          </ErrorBoundary>
+
+              <div className="rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] space-y-3">
+                <h3 className="text-sm font-bold text-zinc-950">Drafted Blocker Fixes</h3>
+                {blockers.length === 0 ? (
+                  <p className="text-xs text-zinc-400">No blockers logged yet.</p>
+                ) : (
+                  blockers.map((b) => (
+                    <div
+                      key={b.id}
+                      className="p-4 rounded-2xl bg-slate-50 border border-zinc-200/70 space-y-1.5 text-xs"
+                    >
+                      <div className="flex justify-between">
+                        <span className="font-mono font-semibold text-violet-700">
+                          {b.category}
+                        </span>
+                        <span className="text-zinc-400">{b.status}</span>
+                      </div>
+                      <p className="font-semibold text-zinc-950">{b.draft_subject}</p>
+                      <p className="text-zinc-600 whitespace-pre-wrap">{b.draft_body}</p>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
         )}
 
-        {activeTab === "playbooks" && (
-          <ErrorBoundary
-            fallback={
-              <div className="rounded-3xl bg-white border border-zinc-200/80 p-8 text-center space-y-3 shadow-[var(--shadow-card)]">
-                <AlertTriangle className="w-10 h-10 text-amber-500 mx-auto" />
-                <h3 className="text-lg font-bold text-zinc-950">Playbooks Unavailable</h3>
-                <p className="text-sm text-zinc-500">Unable to load playbooks. Please try switching tabs or refreshing.</p>
-              </div>
-            }
-          >
-            <PlaybooksView
-              settings={settings}
-              onSave={handleSaveSettings}
-              onResetDemo={handleResetDemo}
-            />
-          </ErrorBoundary>
-        )}
+        {activeTab === "outreach" && <OutreachKitView />}
       </main>
     </div>
-  );
-}
-
-export default function AppPage() {
-  return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen bg-[#f6f6f7] flex items-center justify-center text-xs text-zinc-500">
-          Loading SettleFlow Workspace...
-        </div>
-      }
-    >
-      <WorkspaceContent />
-    </Suspense>
   );
 }
