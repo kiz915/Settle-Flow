@@ -15,6 +15,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { UserMenu } from "@/components/ui/Avatar";
+import { AiAdminAutomationsPanel } from "@/components/app/AiAdminAutomationsPanel";
 import { AnalyticsPanel } from "@/components/app/AnalyticsPanel";
 import { DocumentsVaultPanel } from "@/components/app/DocumentsVaultPanel";
 import { OutreachKitView } from "@/components/app/OutreachKitView";
@@ -33,6 +34,7 @@ type TabId =
   | "documents"
   | "analytics"
   | "team"
+  | "ai_admin"
   | "outreach";
 
 interface OrgSummary {
@@ -600,6 +602,9 @@ export default function DynamicWorkspacePage() {
                 { id: "documents", label: "Documents Vault" },
                 { id: "analytics", label: "Analytics & Cash" },
                 { id: "team", label: "Team & Integrations" },
+                ...(role === "owner" || role === "admin" || role === "finance_manager"
+                  ? [{ id: "ai_admin" as TabId, label: "AI Admin & Automations" }]
+                  : []),
                 { id: "outreach", label: "Outreach Kit" },
               ] as Array<{ id: TabId; label: string }>
             ).map((item) => {
@@ -1016,6 +1021,10 @@ export default function DynamicWorkspacePage() {
 
         {activeTab === "team" && (
           <TeamIntegrationsPanel orgId={activeOrgId} currentRole={role} />
+        )}
+
+        {activeTab === "ai_admin" && (
+          <AiAdminAutomationsPanel orgId={activeOrgId} />
         )}
 
         {activeTab === "outreach" && <OutreachKitView />}

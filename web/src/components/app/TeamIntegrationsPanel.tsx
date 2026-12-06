@@ -38,6 +38,8 @@ const PROVIDERS = [
   { id: "zoho_books", label: "Zoho Books", group: "Accounting" },
   { id: "gmail", label: "Gmail AP Inbox", group: "Mailbox" },
   { id: "outlook", label: "Outlook 365 Inbox", group: "Mailbox" },
+  { id: "stripe", label: "Stripe Payments", group: "Payments" },
+  { id: "nvidia_nim", label: "NVIDIA NIM AI Models", group: "AI Engine" },
   { id: "resend", label: "Resend Email Alerts", group: "Notifications" },
   { id: "webhook", label: "Outbound Webhooks", group: "API" },
 ] as const;

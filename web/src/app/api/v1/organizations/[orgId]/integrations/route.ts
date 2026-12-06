@@ -10,6 +10,8 @@ const IntegrationSchema = z.object({
     "zoho_books",
     "gmail",
     "outlook",
+    "stripe",
+    "nvidia_nim",
     "resend",
     "webhook",
   ]),
