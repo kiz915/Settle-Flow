@@ -1,0 +1,301 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import { Download, PlugZap, ShieldCheck, Trash2, UserPlus, Users } from "lucide-react";
+
+interface MemberRow {
+  user_id: string;
+  role: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+interface InviteRow {
+  id: string;
+  email: string;
+  role: string;
+  status: string;
+  created_at: string;
+}
+
+interface IntegrationRow {
+  id: string;
+  provider: string;
+  status: string;
+  last_synced_at: string | null;
+}
+
+interface AuditRow {
+  id: string;
+  action: string;
+  target_type: string;
+  created_at: string;
+}
+
+const PROVIDERS = [
+  { id: "quickbooks", label: "QuickBooks Online", group: "Accounting" },
+  { id: "xero", label: "Xero", group: "Accounting" },
+  { id: "zoho_books", label: "Zoho Books", group: "Accounting" },
+  { id: "gmail", label: "Gmail AP Inbox", group: "Mailbox" },
+  { id: "outlook", label: "Outlook 365 Inbox", group: "Mailbox" },
+  { id: "resend", label: "Resend Email Alerts", group: "Notifications" },
+  { id: "webhook", label: "Outbound Webhooks", group: "API" },
+] as const;
+
+export function TeamIntegrationsPanel({
+  orgId,
+  currentRole,
+}: {
+  orgId: string;
+  currentRole: string;
+}) {
+  const [members, setMembers] = useState<MemberRow[]>([]);
+  const [invitations, setInvitations] = useState<InviteRow[]>([]);
+  const [integrations, setIntegrations] = useState<IntegrationRow[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditRow[]>([]);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState("ar_specialist");
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const canManage = currentRole === "owner" || currentRole === "admin";
+
+  const loadAll = useCallback(async () => {
+    const [teamRes, intRes, auditRes] = await Promise.all([
+      fetch(`/api/v1/organizations/${orgId}/invitations`),
+      fetch(`/api/v1/organizations/${orgId}/integrations`),
+      fetch(`/api/v1/organizations/${orgId}/audit-logs`),
+    ]);
+
+    if (teamRes.ok) {
+      const tj = (await teamRes.json()) as {
+        data?: { members: MemberRow[]; invitations: InviteRow[] };
+      };
+      setMembers(tj.data?.members ?? []);
+      setInvitations(tj.data?.invitations ?? []);
+    }
+    if (intRes.ok) {
+      const ij = (await intRes.json()) as {
+        data?: { integrations: IntegrationRow[] };
+      };
+      setIntegrations(ij.data?.integrations ?? []);
+    }
+    if (auditRes.ok) {
+      const aj = (await auditRes.json()) as { data?: { logs: AuditRow[] } };
+      setAuditLogs(aj.data?.logs ?? []);
+    }
+  }, [orgId]);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      fetch(`/api/v1/organizations/${orgId}/invitations`),
+      fetch(`/api/v1/organizations/${orgId}/integrations`),
+      fetch(`/api/v1/organizations/${orgId}/audit-logs`),
+    ])
+      .then(async ([teamRes, intRes, auditRes]) => {
+        if (!active) return;
+        if (teamRes.ok) {
+          const tj = (await teamRes.json()) as {
+            data?: { members: MemberRow[]; invitations: InviteRow[] };
+          };
+          if (active) {
+            setMembers(tj.data?.members ?? []);
+            setInvitations(tj.data?.invitations ?? []);
+          }
+        }
+        if (intRes.ok) {
+          const ij = (await intRes.json()) as {
+            data?: { integrations: IntegrationRow[] };
+          };
+          if (active) setIntegrations(ij.data?.integrations ?? []);
+        }
+        if (auditRes.ok) {
+          const aj = (await auditRes.json()) as { data?: { logs: AuditRow[] } };
+          if (active) setAuditLogs(aj.data?.logs ?? []);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [orgId]);
+
+  async function handleInvite(e: React.FormEvent) {
+    e.preventDefault();
+    if (!inviteEmail.trim()) return;
+    setNotice(null);
+    const res = await fetch(`/api/v1/organizations/${orgId}/invitations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole }),
+    });
+    if (res.ok) {
+      setInviteEmail("");
+      setNotice("Invitation recorded for your organization.");
+      await loadAll();
+    }
+  }
+
+  async function handleRevokeInvite(id: string) {
+    await fetch(`/api/v1/organizations/${orgId}/invitations`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "revoke_invite", invitation_id: id }),
+    });
+    await loadAll();
+  }
+
+  async function handleToggleProvider(provider: string, currentlyConnected: boolean) {
+    await fetch(`/api/v1/organizations/${orgId}/integrations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        provider,
+        status: currentlyConnected ? "disconnected" : "connected",
+      }),
+    });
+    await loadAll();
+  }
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="lg:col-span-6 rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold text-zinc-950 flex items-center gap-2">
+            <Users className="w-4 h-4 text-violet-600" />
+            Team &amp; Invitations
+          </h3>
+          <span className="text-[11px] font-mono text-zinc-400">
+            {members.filter((m) => m.is_active).length} active
+          </span>
+        </div>
+
+        {canManage && (
+          <form onSubmit={handleInvite} className="flex flex-wrap gap-2">
+            <input
+              type="email"
+              required
+              value={inviteEmail}
+              onChange={(e) => setInviteEmail(e.target.value)}
+              placeholder="teammate@company.com"
+              className="flex-1 min-w-[180px] px-3.5 py-2 rounded-xl bg-slate-50 border border-zinc-200 text-xs"
+            />
+            <select
+              value={inviteRole}
+              onChange={(e) => setInviteRole(e.target.value)}
+              className="px-3 py-2 rounded-xl bg-slate-50 border border-zinc-200 text-xs"
+            >
+              <option value="finance_manager">Finance Manager</option>
+              <option value="ar_specialist">AR Specialist</option>
+              <option value="account_manager">Account Manager</option>
+              <option value="admin">Admin</option>
+              <option value="viewer">Viewer</option>
+            </select>
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-zinc-950 text-white text-xs font-semibold cursor-pointer"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              Invite
+            </button>
+          </form>
+        )}
+
+        {notice && <p className="text-xs text-emerald-700">{notice}</p>}
+
+        <div className="space-y-2 text-xs">
+          {invitations.map((inv) => (
+            <div
+              key={inv.id}
+              className="flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-zinc-200/70"
+            >
+              <div>
+                <p className="font-semibold text-zinc-950">{inv.email}</p>
+                <p className="text-[11px] font-mono text-zinc-500">
+                  {inv.role} • {inv.status}
+                </p>
+              </div>
+              {canManage && inv.status === "pending" && (
+                <button
+                  type="button"
+                  onClick={() => void handleRevokeInvite(inv.id)}
+                  className="p-1.5 rounded-full hover:bg-rose-50 text-rose-600 cursor-pointer"
+                  aria-label="Revoke invitation"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="lg:col-span-6 rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] space-y-4">
+        <h3 className="text-sm font-bold text-zinc-950 flex items-center gap-2">
+          <PlugZap className="w-4 h-4 text-emerald-600" />
+          Integrations &amp; Notifications
+        </h3>
+        <div className="space-y-2 text-xs">
+          {PROVIDERS.map((p) => {
+            const found = integrations.find((i) => i.provider === p.id);
+            const connected = found?.status === "connected";
+            return (
+              <div
+                key={p.id}
+                className="flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-zinc-200/70"
+              >
+                <div>
+                  <p className="font-semibold text-zinc-950">{p.label}</p>
+                  <p className="text-[11px] text-zinc-500">{p.group}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleToggleProvider(p.id, connected)}
+                  className={`px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
+                    connected
+                      ? "bg-[#c5f542] text-zinc-950"
+                      : "bg-white border border-zinc-200 text-zinc-700"
+                  }`}
+                >
+                  {connected ? "Connected" : "Connect"}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="lg:col-span-12 rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold text-zinc-950 flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-emerald-600" />
+            Immutable Audit Log
+          </h3>
+          <a
+            href={`/api/v1/organizations/${orgId}/audit-logs?format=csv`}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-zinc-950 text-white text-xs font-semibold"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export CSV
+          </a>
+        </div>
+        {auditLogs.length === 0 ? (
+          <p className="text-xs text-zinc-400">No audit events recorded yet.</p>
+        ) : (
+          <div className="divide-y divide-zinc-100 text-xs">
+            {auditLogs.slice(0, 8).map((log) => (
+              <div key={log.id} className="flex items-center justify-between py-2">
+                <span className="font-mono font-semibold text-zinc-800">
+                  {log.action}
+                </span>
+                <span className="text-zinc-400">
+                  {new Date(log.created_at).toLocaleString()}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

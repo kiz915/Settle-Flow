@@ -11,12 +11,24 @@ import {
   Plus,
   Search,
   ShieldCheck,
+  Wifi,
+  WifiOff,
 } from "lucide-react";
+import { AnalyticsPanel } from "@/components/app/AnalyticsPanel";
+import { DocumentsVaultPanel } from "@/components/app/DocumentsVaultPanel";
 import { OutreachKitView } from "@/components/app/OutreachKitView";
+import { TeamIntegrationsPanel } from "@/components/app/TeamIntegrationsPanel";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 
-type TabId = "overview" | "invoices" | "blockers" | "outreach";
+type TabId =
+  | "overview"
+  | "invoices"
+  | "blockers"
+  | "documents"
+  | "analytics"
+  | "team"
+  | "outreach";
 
 interface OrgSummary {
   id: string;
@@ -88,6 +100,8 @@ export default function DynamicWorkspacePage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [isOnline, setIsOnline] = useState(true);
+  const [realtimeLive, setRealtimeLive] = useState(false);
 
   // Forms
   const [clientName, setClientName] = useState("");
@@ -183,6 +197,72 @@ export default function DynamicWorkspacePage() {
       active = false;
     };
   }, [router, loadOverview]);
+
+  useEffect(() => {
+    const goOnline = () => setIsOnline(true);
+    const goOffline = () => setIsOnline(false);
+    window.addEventListener("online", goOnline);
+    window.addEventListener("offline", goOffline);
+    return () => {
+      window.removeEventListener("online", goOnline);
+      window.removeEventListener("offline", goOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!activeOrgId) return;
+    const supabase = createSupabaseBrowserClient();
+    const channel = supabase
+      .channel(`org-live-${activeOrgId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "invoices",
+          filter: `organization_id=eq.${activeOrgId}`,
+        },
+        () => void loadOverview(activeOrgId)
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "blockers",
+          filter: `organization_id=eq.${activeOrgId}`,
+        },
+        () => void loadOverview(activeOrgId)
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "tasks",
+          filter: `organization_id=eq.${activeOrgId}`,
+        },
+        () => void loadOverview(activeOrgId)
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "payments",
+          filter: `organization_id=eq.${activeOrgId}`,
+        },
+        () => void loadOverview(activeOrgId)
+      )
+      .subscribe((status) => {
+        setRealtimeLive(status === "SUBSCRIBED");
+      });
+
+    return () => {
+      void supabase.removeChannel(channel);
+      setRealtimeLive(false);
+    };
+  }, [activeOrgId, loadOverview]);
 
   async function handleSignOut() {
     const supabase = createSupabaseBrowserClient();
@@ -354,6 +434,17 @@ export default function DynamicWorkspacePage() {
               <ShieldCheck className="w-3 h-3" />
               RLS Isolated • {role}
             </span>
+            <span
+              className={cn(
+                "hidden md:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold border",
+                realtimeLive
+                  ? "bg-lime-50 text-zinc-800 border-lime-300"
+                  : "bg-zinc-50 text-zinc-400 border-zinc-200"
+              )}
+            >
+              <Wifi className="w-3 h-3" />
+              {realtimeLive ? "Live Sync" : "Connecting"}
+            </span>
           </div>
 
           <div className="flex items-center gap-2.5">
@@ -399,6 +490,13 @@ export default function DynamicWorkspacePage() {
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+        {!isOnline && (
+          <div className="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs font-medium text-amber-900 flex items-center gap-2">
+            <WifiOff className="w-4 h-4 shrink-0" />
+            <span>You appear to be offline. Changes will not save until your connection returns.</span>
+          </div>
+        )}
+
         {notice && (
           <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs font-medium text-emerald-800 flex items-center justify-between">
             <span>{notice}</span>
@@ -475,6 +573,9 @@ export default function DynamicWorkspacePage() {
                 { id: "overview", label: "Overview" },
                 { id: "invoices", label: "Clients & Invoices" },
                 { id: "blockers", label: "Blockers & Tasks" },
+                { id: "documents", label: "Documents Vault" },
+                { id: "analytics", label: "Analytics & Cash" },
+                { id: "team", label: "Team & Integrations" },
                 { id: "outreach", label: "Outreach Kit" },
               ] as Array<{ id: TabId; label: string }>
             ).map((item) => {
@@ -836,6 +937,30 @@ export default function DynamicWorkspacePage() {
               </div>
             </div>
           </div>
+        )}
+
+        {activeTab === "documents" && (
+          <DocumentsVaultPanel
+            orgId={activeOrgId}
+            canDelete={role === "owner" || role === "admin" || role === "finance_manager"}
+          />
+        )}
+
+        {activeTab === "analytics" && (
+          <AnalyticsPanel
+            orgId={activeOrgId}
+            currencySymbol={currencySymbol}
+            currencyCode={activeOrg?.default_currency ?? "INR"}
+            clients={clients}
+            invoices={invoices}
+            blockers={blockers}
+            payments={payments}
+            onRecordedPayment={() => loadOverview(activeOrgId)}
+          />
+        )}
+
+        {activeTab === "team" && (
+          <TeamIntegrationsPanel orgId={activeOrgId} currentRole={role} />
         )}
 
         {activeTab === "outreach" && <OutreachKitView />}

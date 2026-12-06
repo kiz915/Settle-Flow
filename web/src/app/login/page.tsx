@@ -22,11 +22,20 @@ export default function LoginPage() {
     try {
       const supabase = createSupabaseBrowserClient();
       if (mode === "signup") {
-        const { error } = await supabase.auth.signUp({ email, password });
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            emailRedirectTo: `${window.location.origin}/auth/callback?next=/onboarding`,
+          },
+        });
         if (error) {
           setStatus(error.message);
+        } else if (data.session) {
+          router.push("/onboarding");
+          router.refresh();
         } else {
-          setStatus("Check your email to verify your account, then sign in.");
+          router.push(`/auth/verify-email?email=${encodeURIComponent(email)}`);
         }
       } else {
         const { error } = await supabase.auth.signInWithPassword({
@@ -88,7 +97,9 @@ export default function LoginPage() {
             <label className="block space-y-1 text-xs">
               <span className="text-zinc-500 font-medium">Work email</span>
               <input
+                id="login-email"
                 type="email"
+                autoComplete="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -97,10 +108,24 @@ export default function LoginPage() {
               />
             </label>
 
-            <label className="block space-y-1 text-xs">
-              <span className="text-zinc-500 font-medium">Password</span>
+            <div className="space-y-1 text-xs">
+              <div className="flex items-center justify-between">
+                <label htmlFor="login-password" className="text-zinc-500 font-medium">
+                  Password
+                </label>
+                {mode === "signin" && (
+                  <Link
+                    href="/auth/forgot-password"
+                    className="text-[11px] font-medium text-zinc-500 hover:text-zinc-950 underline underline-offset-2"
+                  >
+                    Forgot password?
+                  </Link>
+                )}
+              </div>
               <input
+                id="login-password"
                 type="password"
+                autoComplete={mode === "signin" ? "current-password" : "new-password"}
                 required
                 minLength={8}
                 value={password}
@@ -108,7 +133,7 @@ export default function LoginPage() {
                 placeholder="••••••••"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-zinc-200 text-zinc-950 focus:outline-none focus:border-zinc-950"
               />
-            </label>
+            </div>
 
             {status && (
               <p className="text-xs text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
