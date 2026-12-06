@@ -4,16 +4,21 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { LogIn, LogOut } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { UserMenu } from "@/components/ui/Avatar";
 
 export function Navbar() {
-  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [user, setUser] = useState<{ name?: string | null; email?: string | null; avatar_url?: string | null } | null>(null);
 
   useEffect(() => {
     fetch("/api/v1/me")
       .then((r) => (r.ok ? r.json() : null))
-      .then((json: { data?: { user?: { email?: string } } } | null) => {
-        if (json?.data?.user?.email) {
-          setUserEmail(json.data.user.email);
+      .then((json: { data?: { user?: { name?: string; email?: string; avatar_url?: string } } } | null) => {
+        if (json?.data?.user) {
+          setUser({
+            name: json.data.user.name,
+            email: json.data.user.email,
+            avatar_url: json.data.user.avatar_url,
+          });
         }
       })
       .catch(() => {});
@@ -23,7 +28,7 @@ export function Navbar() {
     try {
       const supabase = createSupabaseBrowserClient();
       await supabase.auth.signOut();
-      setUserEmail(null);
+      setUser(null);
       window.location.href = "/login";
     } catch {
       window.location.href = "/login";
@@ -63,26 +68,12 @@ export function Navbar() {
         </nav>
 
         <div className="flex items-center gap-2.5">
-          {userEmail ? (
-            <>
-              <span className="hidden lg:inline text-xs font-mono text-zinc-500">
-                {userEmail}
-              </span>
-              <Link
-                href="/app"
-                className="px-4 py-2 rounded-full bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold transition-colors"
-              >
-                Open Workspace
-              </Link>
-              <button
-                type="button"
-                onClick={handleSignOut}
-                aria-label="Sign out"
-                className="p-2 rounded-full bg-zinc-100 hover:bg-zinc-200 text-zinc-700 transition-colors cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-              </button>
-            </>
+          {user ? (
+            <UserMenu
+              user={user}
+              onSignOut={handleSignOut}
+              onProfileClick={() => window.location.href = "/profile"}
+            />
           ) : (
             <>
               <Link

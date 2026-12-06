@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { motion } from "motion/react";
+import { motion, useScroll, useTransform } from "motion/react";
 
 const TILES = [
   "PO #",
@@ -18,6 +18,13 @@ const TILES = [
 export function CorebitHero() {
   const [readiness, setReadiness] = useState(72);
   const [activeTiles, setActiveTiles] = useState<number[]>([0, 1, 4, 5]);
+  const { scrollY } = useScroll();
+
+  // Scroll-triggered animations
+  const heroOpacity = useTransform(scrollY, [0, 300], [1, 0]);
+  const heroScale = useTransform(scrollY, [0, 300], [1, 0.95]);
+  const auroraOpacity = useTransform(scrollY, [0, 400], [1, 0.3]);
+  const cardStagger = useTransform(scrollY, [100, 500], [0, 1]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -45,22 +52,37 @@ export function CorebitHero() {
   return (
     <section id="product" className="relative pt-14 pb-20 px-4 overflow-hidden">
       {/* Subtle Pastel Aurora Side Glows matching Corebit MP4 */}
-      <div
+      <motion.div
         aria-hidden="true"
         className="pointer-events-none absolute -top-24 -left-24 w-[420px] h-[420px] rounded-full bg-sky-200/45 blur-[110px]"
+        style={{ opacity: auroraOpacity }}
+        animate={{
+          x: [0, 20, 0],
+          y: [0, -15, 0]
+        }}
+        transition={{ duration: 20, repeat: Infinity, ease: "linear" }}
       />
-      <div
+      <motion.div
         aria-hidden="true"
         className="pointer-events-none absolute -top-16 -right-24 w-[420px] h-[420px] rounded-full bg-violet-200/45 blur-[110px]"
+        style={{ opacity: auroraOpacity }}
+        animate={{
+          x: [0, -15, 0],
+          y: [0, 20, 0]
+        }}
+        transition={{ duration: 25, repeat: Infinity, ease: "linear" }}
       />
 
-      <div className="max-w-6xl mx-auto relative z-10 space-y-12">
+      <motion.div
+        className="max-w-6xl mx-auto relative z-10 space-y-12"
+        style={{ opacity: heroOpacity, scale: heroScale }}
+      >
         {/* Centered Editorial Header */}
         <div className="text-center max-w-2xl mx-auto space-y-5">
           <motion.h1
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45, ease: "easeOut" }}
+            transition={{ duration: 0.6, ease: [0.25, 0.46, 0.45, 0.94] }}
             className="text-4xl sm:text-5xl md:text-6xl font-bold tracking-[-0.03em] text-zinc-950 leading-[1.06]"
           >
             Less Chasing. Faster Cash.
@@ -69,7 +91,7 @@ export function CorebitHero() {
           <motion.p
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45, delay: 0.08, ease: "easeOut" }}
+            transition={{ duration: 0.6, delay: 0.1, ease: [0.25, 0.46, 0.45, 0.94] }}
             className="text-sm sm:text-base text-zinc-500 max-w-xl mx-auto leading-relaxed"
           >
             Stop invoices from getting stuck on missing POs, W-9/GST docs, or
@@ -79,21 +101,25 @@ export function CorebitHero() {
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45, delay: 0.14, ease: "easeOut" }}
+            transition={{ duration: 0.6, delay: 0.2, ease: [0.25, 0.46, 0.45, 0.94] }}
             className="flex flex-wrap items-center justify-center gap-3 pt-1"
           >
-            <Link
+            <motion.a
               href="/app"
               className="px-6 py-2.5 rounded-full bg-zinc-950 hover:bg-zinc-800 text-white text-xs sm:text-sm font-semibold transition-all shadow-sm"
+              whileHover={{ scale: 1.02 }}
+              whileTap={{ scale: 0.98 }}
             >
               Start free pilot
-            </Link>
-            <Link
+            </motion.a>
+            <motion.a
               href="/app?tab=queue"
               className="px-6 py-2.5 rounded-full bg-white hover:bg-zinc-50 text-zinc-900 border border-zinc-200 text-xs sm:text-sm font-semibold transition-all"
+              whileHover={{ scale: 1.02 }}
+              whileTap={{ scale: 0.98 }}
             >
               Explore product
-            </Link>
+            </motion.a>
           </motion.div>
         </div>
 
@@ -101,10 +127,10 @@ export function CorebitHero() {
         <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
           {/* Left Meadow Card */}
           <motion.div
-            initial={{ opacity: 0, y: 18 }}
+            initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.18 }}
-            whileHover={{ y: -4 }}
+            transition={{ duration: 0.7, delay: 0.25, ease: [0.25, 0.46, 0.45, 0.94] }}
+            whileHover={{ y: -6, scale: 1.01, transition: { type: "spring", stiffness: 300, damping: 20 } }}
             className="md:col-span-3 relative rounded-3xl overflow-hidden h-64 flex items-center justify-center p-4 shadow-[var(--shadow-card)] border border-zinc-200/70"
           >
             <img
@@ -140,10 +166,10 @@ export function CorebitHero() {
 
           {/* Center Tall Focal Meadow Card */}
           <motion.div
-            initial={{ opacity: 0, y: 18 }}
+            initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.24 }}
-            whileHover={{ y: -4 }}
+            transition={{ duration: 0.7, delay: 0.3, ease: [0.25, 0.46, 0.45, 0.94] }}
+            whileHover={{ y: -6, scale: 1.01, transition: { type: "spring", stiffness: 300, damping: 20 } }}
             className="md:col-span-6 relative rounded-3xl overflow-hidden h-72 md:h-80 flex items-center justify-center p-5 sm:p-7 shadow-[var(--shadow-float)] border border-zinc-200/70"
           >
             <img
@@ -177,7 +203,7 @@ export function CorebitHero() {
                       strokeLinecap="round"
                       strokeDasharray={circumference}
                       animate={{ strokeDashoffset }}
-                      transition={{ duration: 0.5, ease: "easeOut" }}
+                      transition={{ duration: 0.8, ease: [0.25, 0.46, 0.45, 0.94] }}
                     />
                   </svg>
                   <span className="absolute font-mono tabular-money text-lg font-bold text-zinc-950">
@@ -192,10 +218,12 @@ export function CorebitHero() {
                   {TILES.map((label, idx) => {
                     const active = activeTiles.includes(idx);
                     return (
-                      <button
+                      <motion.button
                         key={label}
                         type="button"
                         onClick={() => toggleTile(idx)}
+                        whileTap={{ scale: 0.92 }}
+                        whileHover={{ scale: 1.05 }}
                         className={`h-10 rounded-xl text-[10px] font-mono font-semibold transition-all cursor-pointer ${
                           active
                             ? "bg-violet-300/75 text-violet-950 shadow-sm"
@@ -203,7 +231,7 @@ export function CorebitHero() {
                         }`}
                       >
                         {label}
-                      </button>
+                      </motion.button>
                     );
                   })}
                 </div>
@@ -216,10 +244,10 @@ export function CorebitHero() {
 
           {/* Right Meadow Card */}
           <motion.div
-            initial={{ opacity: 0, y: 18 }}
+            initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.3 }}
-            whileHover={{ y: -4 }}
+            transition={{ duration: 0.7, delay: 0.35, ease: [0.25, 0.46, 0.45, 0.94] }}
+            whileHover={{ y: -6, scale: 1.01, transition: { type: "spring", stiffness: 300, damping: 20 } }}
             className="md:col-span-3 relative rounded-3xl overflow-hidden h-64 flex items-center justify-center p-4 shadow-[var(--shadow-card)] border border-zinc-200/70"
           >
             <img
@@ -253,7 +281,7 @@ export function CorebitHero() {
                 <motion.path
                   initial={{ pathLength: 0 }}
                   animate={{ pathLength: 1 }}
-                  transition={{ duration: 1.2, ease: "easeOut" }}
+                  transition={{ duration: 1.5, ease: [0.25, 0.46, 0.45, 0.94] }}
                   d="M0 30 Q 25 22, 45 24 T 85 12 T 120 4"
                   fill="none"
                   stroke="#8b5cf6"
@@ -264,7 +292,7 @@ export function CorebitHero() {
             </div>
           </motion.div>
         </div>
-      </div>
+      </motion.div>
     </section>
   );
 }

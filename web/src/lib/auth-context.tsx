@@ -41,7 +41,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           organization:organizations(*)
         `)
         .eq('user_id', userId)
-        .is('deactivated_at', null)
+        .eq('is_active', true)
         .order('created_at', { ascending: false });
 
       if (memberships && memberships.length > 0) {
@@ -161,7 +161,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       `)
       .eq('user_id', user.id)
       .eq('organization_id', orgId)
-      .is('deactivated_at', null)
+      .eq('is_active', true)
       .single();
 
     if (memberships) {
@@ -175,7 +175,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!organization || !membership) return { error: new Error('No organization selected') };
 
     const { error } = await supabase
-      .from('invitations')
+      .from('organization_invitations')
       .insert({
         organization_id: organization.id,
         email,

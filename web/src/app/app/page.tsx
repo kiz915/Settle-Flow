@@ -14,6 +14,7 @@ import {
   Wifi,
   WifiOff,
 } from "lucide-react";
+import { UserMenu } from "@/components/ui/Avatar";
 import { AnalyticsPanel } from "@/components/app/AnalyticsPanel";
 import { DocumentsVaultPanel } from "@/components/app/DocumentsVaultPanel";
 import { OutreachKitView } from "@/components/app/OutreachKitView";
@@ -531,10 +532,18 @@ export default function DynamicWorkspacePage() {
             <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-zinc-950">
               {activeOrg?.name}
             </h1>
-            <p className="text-xs sm:text-sm text-zinc-500 max-w-xl leading-relaxed">
-              Signed in as <span className="font-mono text-zinc-800">{userEmail}</span>.
-              All clients, invoices, blockers, and tasks below belong strictly to your
-              organization via Supabase Row Level Security.
+            <p className="text-xs sm:text-sm text-zinc-500 max-w-xl leading-relaxed flex items-center gap-2">
+              <UserMenu
+                user={{
+                  name: null,
+                  email: userEmail,
+                  avatar_url: null,
+                }}
+                onSignOut={handleSignOut}
+                onProfileClick={() => setActiveTab("team")}
+              />
+              <span>All clients, invoices, blockers, and tasks below belong strictly to your
+              organization via Supabase Row Level Security.</span>
             </p>
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
               <button
