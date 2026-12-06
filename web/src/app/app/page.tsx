@@ -87,6 +87,7 @@ export default function DynamicWorkspacePage() {
   const [activeTab, setActiveTab] = useState<TabId>("overview");
   const [searchQuery, setSearchQuery] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Forms
   const [clientName, setClientName] = useState("");
@@ -131,33 +132,51 @@ export default function DynamicWorkspacePage() {
   useEffect(() => {
     let active = true;
     async function bootstrap() {
-      const meRes = await fetch("/api/v1/me");
-      if (meRes.status === 401) {
-        router.replace("/login");
-        return;
-      }
-      const meJson = (await meRes.json()) as {
-        data?: {
-          user?: { email?: string };
-          memberships?: Array<{ organizations?: OrgSummary }>;
+      try {
+        setLoadError(null);
+        const meRes = await fetch("/api/v1/me", { cache: "no-store" });
+        if (meRes.status === 401) {
+          router.replace("/login");
+          return;
+        }
+        const meJson = (await meRes.json()) as {
+          data?: {
+            user?: { email?: string };
+            memberships?: Array<{ organizations?: OrgSummary }>;
+          };
+          error?: { message?: string };
         };
-      };
-      if (!active) return;
+        if (!active) return;
 
-      const userOrgs = (meJson.data?.memberships ?? [])
-        .map((m) => m.organizations)
-        .filter((o): o is OrgSummary => Boolean(o));
+        if (!meRes.ok) {
+          setLoadError(
+            meJson.error?.message ?? "Failed to load your workspace memberships."
+          );
+          return;
+        }
 
-      if (userOrgs.length === 0) {
-        router.replace("/onboarding");
-        return;
+        const userOrgs = (meJson.data?.memberships ?? [])
+          .map((m) => m.organizations)
+          .filter((o): o is OrgSummary => Boolean(o));
+
+        if (userOrgs.length === 0) {
+          router.replace("/onboarding");
+          return;
+        }
+
+        setUserEmail(meJson.data?.user?.email ?? "");
+        setOrgs(userOrgs);
+        setActiveOrgId(userOrgs[0].id);
+        await loadOverview(userOrgs[0].id);
+      } catch (err) {
+        if (active) {
+          setLoadError(
+            err instanceof Error ? err.message : "Failed to load workspace."
+          );
+        }
+      } finally {
+        if (active) setLoading(false);
       }
-
-      setUserEmail(meJson.data?.user?.email ?? "");
-      setOrgs(userOrgs);
-      setActiveOrgId(userOrgs[0].id);
-      await loadOverview(userOrgs[0].id);
-      if (active) setLoading(false);
     }
     void bootstrap();
     return () => {
@@ -272,6 +291,32 @@ export default function DynamicWorkspacePage() {
     return (
       <div className="min-h-screen bg-[#f6f6f7] flex items-center justify-center text-xs text-zinc-500">
         Verifying session &amp; loading your isolated organization database...
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="min-h-screen bg-[#f6f6f7] flex items-center justify-center p-4">
+        <div className="max-w-md w-full rounded-3xl bg-white border border-zinc-200 p-6 text-center space-y-4 shadow-[var(--shadow-card)]">
+          <h2 className="text-lg font-bold text-zinc-950">Unable to open workspace</h2>
+          <p className="text-xs text-rose-600">{loadError}</p>
+          <div className="flex items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-4 py-2 rounded-full bg-zinc-950 text-white text-xs font-semibold cursor-pointer"
+            >
+              Retry
+            </button>
+            <Link
+              href="/onboarding"
+              className="px-4 py-2 rounded-full bg-zinc-100 text-zinc-800 text-xs font-semibold"
+            >
+              Back to Onboarding
+            </Link>
+          </div>
+        </div>
       </div>
     );
   }

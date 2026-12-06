@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Building2, CheckSquare } from "lucide-react";
@@ -13,6 +13,36 @@ export default function OnboardingPage() {
   const [businessType, setBusinessType] = useState("b2b_agency");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [existingOrgName, setExistingOrgName] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    async function checkSession() {
+      try {
+        const res = await fetch("/api/v1/me", { cache: "no-store" });
+        if (res.status === 401) {
+          router.replace("/login");
+          return;
+        }
+        if (!res.ok || !active) return;
+        const json = (await res.json()) as {
+          data?: {
+            memberships?: Array<{ organizations?: { name?: string } | null }>;
+          };
+        };
+        const firstOrg = json.data?.memberships?.find((m) => m.organizations)?.organizations;
+        if (firstOrg?.name && active) {
+          setExistingOrgName(firstOrg.name);
+        }
+      } catch {
+        // Ignore transient network errors on initial check
+      }
+    }
+    void checkSession();
+    return () => {
+      active = false;
+    };
+  }, [router]);
 
   async function handleCreateOrg(e: React.FormEvent) {
     e.preventDefault();
@@ -44,6 +74,7 @@ export default function OnboardingPage() {
         return;
       }
       router.push("/app");
+      router.refresh();
     } catch {
       setError("Network error while creating organization.");
     } finally {
@@ -76,6 +107,20 @@ export default function OnboardingPage() {
               Set up tenant isolation, default currency, and pre-send compliance rules.
             </p>
           </div>
+
+          {existingOrgName && (
+            <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
+              <span className="text-emerald-900">
+                Existing workspace ready: <strong>{existingOrgName}</strong>
+              </span>
+              <Link
+                href="/app"
+                className="shrink-0 px-3 py-1 rounded-full bg-zinc-950 text-white font-semibold"
+              >
+                Open Workspace →
+              </Link>
+            </div>
+          )}
 
           <form onSubmit={handleCreateOrg} className="space-y-4">
             <label className="block space-y-1 text-xs">

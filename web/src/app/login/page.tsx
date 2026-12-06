@@ -36,7 +36,15 @@ export default function LoginPage() {
         if (error) {
           setStatus(error.message);
         } else {
-          router.push("/onboarding");
+          const meRes = await fetch("/api/v1/me", { cache: "no-store" });
+          const meJson = meRes.ok
+            ? ((await meRes.json()) as {
+                data?: { memberships?: Array<{ organization_id?: string }> };
+              })
+            : null;
+          const hasOrg = (meJson?.data?.memberships?.length ?? 0) > 0;
+          router.push(hasOrg ? "/app" : "/onboarding");
+          router.refresh();
         }
       }
     } catch (err) {
