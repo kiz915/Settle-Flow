@@ -1,23 +1,67 @@
 "use client";
 
-import React, { Suspense, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { CheckCircle2, CheckSquare, Mail, RefreshCw } from "lucide-react";
+import { CheckCircle2, CheckSquare, Loader2, Mail, RefreshCw } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { useToast } from "@/components/ui/Toast";
 
 function VerifyEmailContent() {
   const searchParams = useSearchParams();
+  const toast = useToast();
   const initialEmail = searchParams.get("email") ?? "";
-  const verified = searchParams.get("verified") === "1";
+  const tokenHash = searchParams.get("token_hash");
+  const typeParam = searchParams.get("type");
+  const verifiedParam = searchParams.get("verified") === "1";
   const errorParam = searchParams.get("error");
 
   const [email, setEmail] = useState(initialEmail);
+  const [verifying, setVerifying] = useState(Boolean(tokenHash));
+  const [verified, setVerified] = useState(verifiedParam);
   const [sending, setSending] = useState(false);
-  const [message, setMessage] = useState<string | null>(
-    errorParam ? errorParam : null
-  );
+  const [message, setMessage] = useState<string | null>(errorParam ?? null);
   const [isError, setIsError] = useState(Boolean(errorParam));
+
+  useEffect(() => {
+    if (!tokenHash) return;
+    let active = true;
+    async function verifyToken() {
+      setVerifying(true);
+      try {
+        const supabase = createSupabaseBrowserClient();
+        const otpType =
+          typeParam === "email" || typeParam === "signup" ? typeParam : "signup";
+        const { error } = await supabase.auth.verifyOtp({
+          token_hash: tokenHash!,
+          type: otpType,
+        });
+        if (!active) return;
+        if (error) {
+          setIsError(true);
+          setMessage(error.message);
+          toast.error(error.message);
+        } else {
+          setVerified(true);
+          setIsError(false);
+          toast.success("Email verified successfully!");
+        }
+      } catch (err) {
+        if (active) {
+          const msg = err instanceof Error ? err.message : "Verification failed.";
+          setIsError(true);
+          setMessage(msg);
+          toast.error(msg);
+        }
+      } finally {
+        if (active) setVerifying(false);
+      }
+    }
+    void verifyToken();
+    return () => {
+      active = false;
+    };
+  }, [tokenHash, typeParam, toast]);
 
   async function handleResend(e: React.FormEvent) {
     e.preventDefault();
@@ -32,18 +76,23 @@ function VerifyEmailContent() {
         type: "signup",
         email: email.trim(),
         options: {
-          emailRedirectTo: `${window.location.origin}/auth/callback?next=/onboarding`,
+          emailRedirectTo: `${window.location.origin}/auth/verify-email`,
         },
       });
       if (error) {
         setIsError(true);
         setMessage(error.message);
+        toast.error(error.message);
       } else {
-        setMessage(`Verification link sent to ${email.trim()}. Check your inbox.`);
+        const okMsg = `Verification link sent to ${email.trim()}. Check your inbox.`;
+        setMessage(okMsg);
+        toast.success(okMsg);
       }
     } catch (err) {
       setIsError(true);
-      setMessage(err instanceof Error ? err.message : "Failed to resend email.");
+      const msg = err instanceof Error ? err.message : "Failed to resend email.";
+      setMessage(msg);
+      toast.error(msg);
     } finally {
       setSending(false);
     }
@@ -65,20 +114,25 @@ function VerifyEmailContent() {
             </span>
           </div>
 
-          {verified ? (
+          {verifying ? (
+            <div className="space-y-3 text-center py-6">
+              <Loader2 className="w-8 h-8 text-zinc-950 animate-spin mx-auto" />
+              <p className="text-sm font-semibold text-zinc-950">
+                Verifying your email token...
+              </p>
+            </div>
+          ) : verified ? (
             <div className="space-y-4 text-center py-2">
               <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto" />
-              <h1 className="text-xl font-bold text-zinc-950">
-                Email verified
-              </h1>
+              <h1 className="text-xl font-bold text-zinc-950">Email verified</h1>
               <p className="text-xs text-zinc-500">
-                Your email is confirmed. Continue to sign in or set up your company workspace.
+                Your email is confirmed. Continue to your dashboard or finish onboarding.
               </p>
               <Link
-                href="/onboarding"
+                href="/app"
                 className="inline-flex w-full justify-center py-2.5 rounded-full bg-zinc-950 text-white text-xs font-semibold"
               >
-                Continue to workspace →
+                Go to Dashboard →
               </Link>
             </div>
           ) : (

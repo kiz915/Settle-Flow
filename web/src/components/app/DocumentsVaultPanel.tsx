@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { ExternalLink, FileUp, Lock, Trash2 } from "lucide-react";
+import { ExternalLink, Lock, Trash2 } from "lucide-react";
+import { FileUploadZone } from "@/components/upload/FileUploadZone";
+import { useToast } from "@/components/ui/Toast";
 
 interface DocRow {
   id: string;
@@ -20,11 +22,9 @@ export function DocumentsVaultPanel({
   orgId: string;
   canDelete: boolean;
 }) {
+  const toast = useToast();
   const [docs, setDocs] = useState<DocRow[]>([]);
   const [docType, setDocType] = useState("w9");
-  const [file, setFile] = useState<File | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const loadDocs = useCallback(async () => {
     const res = await fetch(`/api/v1/organizations/${orgId}/documents`);
@@ -48,53 +48,31 @@ export function DocumentsVaultPanel({
     };
   }, [orgId]);
 
-  async function handleUpload(e: React.FormEvent) {
-    e.preventDefault();
-    if (!file) return;
-    setUploading(true);
-    setError(null);
-    try {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("doc_type", docType);
-      const res = await fetch(`/api/v1/organizations/${orgId}/documents`, {
-        method: "POST",
-        body: fd,
-      });
-      const json = (await res.json()) as { error?: { message?: string } };
-      if (!res.ok) {
-        setError(json.error?.message ?? "Failed to upload file.");
-        return;
-      }
-      setFile(null);
-      await loadDocs();
-    } finally {
-      setUploading(false);
-    }
-  }
-
   async function handleDelete(docId: string) {
-    await fetch(`/api/v1/organizations/${orgId}/documents/${docId}`, {
+    const res = await fetch(`/api/v1/organizations/${orgId}/documents/${docId}`, {
       method: "DELETE",
     });
-    await loadDocs();
+    if (res.ok) {
+      toast.success("Document removed from vault.");
+      await loadDocs();
+    } else {
+      toast.error("Failed to delete document.");
+    }
   }
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <form
-        onSubmit={handleUpload}
-        className="lg:col-span-5 rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] space-y-3"
-      >
+      <div className="lg:col-span-5 rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] space-y-4">
         <h3 className="text-sm font-bold text-zinc-950 flex items-center gap-2">
           <Lock className="w-4 h-4 text-emerald-600" />
           Private Compliance &amp; Invoice Vault
         </h3>
         <p className="text-xs text-zinc-500">
-          Files are stored in private org folders (`settleflow-private`) and served only via 5-minute signed URLs.
+          Files are stored in private org folders (`settleflow-private`) and served only via signed URLs.
         </p>
 
         <select
+          aria-label="Document type"
           value={docType}
           onChange={(e) => setDocType(e.target.value)}
           className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-zinc-200 text-xs"
@@ -106,24 +84,13 @@ export function DocumentsVaultPanel({
           <option value="invoice_pdf">Invoice PDF</option>
         </select>
 
-        <input
-          type="file"
-          accept=".pdf,.png,.jpg,.jpeg"
-          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          className="w-full text-xs text-zinc-600 file:mr-3 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-zinc-100 file:text-zinc-900"
+        <FileUploadZone
+          orgId={orgId}
+          docType={docType}
+          label="Drop compliance PDFs or click to upload"
+          onUploaded={() => void loadDocs()}
         />
-
-        {error && <p className="text-xs text-rose-600">{error}</p>}
-
-        <button
-          type="submit"
-          disabled={!file || uploading}
-          className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-zinc-950 text-white text-xs font-semibold cursor-pointer disabled:opacity-40"
-        >
-          <FileUp className="w-3.5 h-3.5" />
-          {uploading ? "Uploading..." : "Upload to Vault"}
-        </button>
-      </form>
+      </div>
 
       <div className="lg:col-span-7 rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] space-y-3">
         <h3 className="text-sm font-bold text-zinc-950">Uploaded Documents</h3>

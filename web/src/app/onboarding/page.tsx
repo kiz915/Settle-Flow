@@ -12,10 +12,13 @@ import {
   Users,
 } from "lucide-react";
 
+import { useToast } from "@/components/ui/Toast";
+
 type Step = 1 | 2 | 3 | 4;
 
 export default function OnboardingPage() {
   const router = useRouter();
+  const toast = useToast();
   const [step, setStep] = useState<Step>(1);
   const [createdOrgId, setCreatedOrgId] = useState<string>("");
   const [existingOrgName, setExistingOrgName] = useState<string | null>(null);
@@ -49,6 +52,44 @@ export default function OnboardingPage() {
 
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      try {
+        const saved = localStorage.getItem("settleflow_onboarding_draft");
+        if (saved) {
+          const parsed = JSON.parse(saved) as {
+            name?: string;
+            country?: string;
+            currency?: string;
+            businessType?: string;
+          };
+          if (parsed.name) setName(parsed.name);
+          if (parsed.country) setCountry(parsed.country);
+          if (parsed.currency) setCurrency(parsed.currency);
+          if (parsed.businessType) setBusinessType(parsed.businessType);
+        }
+      } catch {
+        // ignore localStorage errors
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        "settleflow_onboarding_draft",
+        JSON.stringify({ name, country, currency, businessType })
+      );
+    } catch {
+      // ignore
+    }
+  }, [name, country, currency, businessType]);
 
   useEffect(() => {
     let active = true;
@@ -111,6 +152,7 @@ export default function OnboardingPage() {
         return;
       }
       setCreatedOrgId(json.data.id);
+      toast.success("Workspace created! Invite your team or continue.");
       setStep(2);
     } catch {
       setError("Network error while creating organization.");
@@ -238,6 +280,8 @@ export default function OnboardingPage() {
         return;
       }
 
+      localStorage.removeItem("settleflow_onboarding_draft");
+      toast.success("First client & invoice created! Opening workspace...");
       router.push("/app");
       router.refresh();
     } catch {
@@ -276,14 +320,22 @@ export default function OnboardingPage() {
               const active = step === item.id;
               const done = step > item.id;
               return (
-                <div
+                <button
                   key={item.id}
+                  type="button"
+                  disabled={!done}
+                  onClick={() => {
+                    if (done) {
+                      setError(null);
+                      setStep(item.id);
+                    }
+                  }}
                   className={`flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-[11px] font-semibold ${
                     active
                       ? "bg-zinc-950 text-white border-zinc-950"
                       : done
-                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                        : "bg-slate-50 text-zinc-400 border-zinc-200"
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200 cursor-pointer hover:bg-emerald-100"
+                        : "bg-slate-50 text-zinc-400 border-zinc-200 cursor-default"
                   }`}
                 >
                   {done ? (
@@ -292,7 +344,7 @@ export default function OnboardingPage() {
                     <Icon className="w-3.5 h-3.5 shrink-0" />
                   )}
                   <span className="truncate">{item.label}</span>
-                </div>
+                </button>
               );
             })}
           </div>

@@ -1,13 +1,26 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, CheckSquare, ShieldCheck } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { useToast } from "@/components/ui/Toast";
+
+function getPasswordStrength(pw: string): { label: string; score: number; color: string } {
+  let score = 0;
+  if (pw.length >= 8) score++;
+  if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score++;
+  if (/\d/.test(pw)) score++;
+  if (/[^A-Za-z0-9]/.test(pw)) score++;
+  if (score <= 1) return { label: "Weak", score: 1, color: "bg-rose-500" };
+  if (score <= 2) return { label: "Fair", score: 2, color: "bg-amber-400" };
+  return { label: "Strong", score: 4, color: "bg-emerald-500" };
+}
 
 export default function ResetPasswordPage() {
   const router = useRouter();
+  const toast = useToast();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [hasSession, setHasSession] = useState<boolean | null>(null);
@@ -15,9 +28,22 @@ export default function ResetPasswordPage() {
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const strength = useMemo(() => getPasswordStrength(password), [password]);
+
   useEffect(() => {
     async function checkRecoverySession() {
       const supabase = createSupabaseBrowserClient();
+      if (typeof window !== "undefined" && window.location.hash) {
+        const hashParams = new URLSearchParams(window.location.hash.slice(1));
+        const accessToken = hashParams.get("access_token");
+        const refreshToken = hashParams.get("refresh_token");
+        if (accessToken && refreshToken) {
+          await supabase.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken,
+          });
+        }
+      }
       const { data } = await supabase.auth.getSession();
       setHasSession(Boolean(data.session));
     }
@@ -43,14 +69,18 @@ export default function ResetPasswordPage() {
       const { error: updateErr } = await supabase.auth.updateUser({ password });
       if (updateErr) {
         setError(updateErr.message);
+        toast.error(updateErr.message);
         return;
       }
       setDone(true);
+      toast.success("Password updated! Sign in with your new password.");
       setTimeout(() => {
-        router.replace("/app");
-      }, 1500);
+        router.replace("/login?reset=success");
+      }, 1200);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to update password.");
+      const msg = err instanceof Error ? err.message : "Failed to update password.";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -95,7 +125,7 @@ export default function ResetPasswordPage() {
               <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto" />
               <h1 className="text-xl font-bold text-zinc-950">Password updated</h1>
               <p className="text-xs text-zinc-500">
-                Redirecting you to your workspace...
+                Redirecting you to sign in...
               </p>
             </div>
           ) : (
@@ -122,6 +152,20 @@ export default function ResetPasswordPage() {
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-zinc-200 text-zinc-950 focus:outline-none focus:border-zinc-950"
                 />
               </label>
+
+              {password.length > 0 && (
+                <div className="space-y-1">
+                  <div className="h-1.5 w-full rounded-full bg-zinc-100 overflow-hidden">
+                    <div
+                      className={`h-full transition-all ${strength.color}`}
+                      style={{ width: `${(strength.score / 4) * 100}%` }}
+                    />
+                  </div>
+                  <p className="text-[11px] font-mono text-zinc-500">
+                    Strength: {strength.label}
+                  </p>
+                </div>
+              )}
 
               <label className="block space-y-1 text-xs">
                 <span className="text-zinc-500 font-medium">Confirm password</span>

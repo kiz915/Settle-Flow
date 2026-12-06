@@ -1,13 +1,15 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { Suspense, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { CheckSquare, Lock } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
-export default function LoginPage() {
+function LoginFormContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const resetSuccess = searchParams.get("reset") === "success";
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -93,6 +95,12 @@ export default function LoginPage() {
             </p>
           </div>
 
+          {resetSuccess && (
+            <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+              Password updated successfully. Sign in with your new password.
+            </p>
+          )}
+
           <form onSubmit={handleSubmit} className="space-y-3.5">
             <label className="block space-y-1 text-xs">
               <span className="text-zinc-500 font-medium">Work email</span>
@@ -176,5 +184,19 @@ export default function LoginPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#f6f6f7] flex items-center justify-center text-xs text-zinc-500">
+          Loading sign in...
+        </div>
+      }
+    >
+      <LoginFormContent />
+    </Suspense>
   );
 }

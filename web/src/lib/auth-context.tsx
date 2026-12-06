@@ -18,6 +18,7 @@ interface AuthContextType {
   updatePassword: (password: string) => Promise<{ error: Error | null }>;
   switchOrganization: (orgId: string) => Promise<void>;
   inviteMember: (email: string, role: string) => Promise<{ error: Error | null }>;
+  resendVerificationEmail: (email: string) => Promise<{ error: Error | null }>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -185,6 +186,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error };
   };
 
+  const resendVerificationEmail = async (email: string) => {
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email,
+      options: {
+        emailRedirectTo: `${window.location.origin}/auth/verify-email`,
+      },
+    });
+    return { error };
+  };
+
   return (
     <AuthContext.Provider value={{
       user,
@@ -199,6 +211,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       updatePassword,
       switchOrganization,
       inviteMember,
+      resendVerificationEmail,
     }}>
       {children}
     </AuthContext.Provider>

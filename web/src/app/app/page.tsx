@@ -18,6 +18,10 @@ import { AnalyticsPanel } from "@/components/app/AnalyticsPanel";
 import { DocumentsVaultPanel } from "@/components/app/DocumentsVaultPanel";
 import { OutreachKitView } from "@/components/app/OutreachKitView";
 import { TeamIntegrationsPanel } from "@/components/app/TeamIntegrationsPanel";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { StatCardSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
+import { useToast } from "@/components/ui/Toast";
+import { FileUploadZone } from "@/components/upload/FileUploadZone";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 
@@ -84,7 +88,9 @@ interface PaymentRow {
 
 export default function DynamicWorkspacePage() {
   const router = useRouter();
+  const toast = useToast();
   const [loading, setLoading] = useState(true);
+  const [uploadInvoiceId, setUploadInvoiceId] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState("");
   const [orgs, setOrgs] = useState<OrgSummary[]>([]);
   const [activeOrgId, setActiveOrgId] = useState<string>("");
@@ -352,6 +358,7 @@ export default function DynamicWorkspacePage() {
     if (res.ok) {
       setReplyText("");
       setNotice("AP reply classified — blocker & human task saved.");
+      toast.success("AP reply classified — blocker & human task saved.");
       await loadOverview(activeOrgId);
     }
   }
@@ -364,13 +371,21 @@ export default function DynamicWorkspacePage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: nextStatus }),
     });
+    toast.success(nextStatus === "done" ? "Task marked done" : "Task reopened");
     await loadOverview(activeOrgId);
   }
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#f6f6f7] flex items-center justify-center text-xs text-zinc-500">
-        Verifying session &amp; loading your isolated organization database...
+      <div className="min-h-screen bg-[#f6f6f7] p-6 sm:p-10">
+        <div className="max-w-7xl mx-auto space-y-6">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            <StatCardSkeleton />
+            <StatCardSkeleton />
+            <StatCardSkeleton />
+          </div>
+          <TableSkeleton rows={5} />
+        </div>
       </div>
     );
   }
@@ -824,7 +839,18 @@ export default function DynamicWorkspacePage() {
                       </td>
                       <td className="py-3 text-zinc-500">{inv.due_date}</td>
                       <td className="py-3">{inv.po_number ?? "Missing"}</td>
-                      <td className="py-3 text-right">
+                      <td className="py-3 text-right space-x-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setUploadInvoiceId((prev) =>
+                              prev === inv.id ? null : inv.id
+                            )
+                          }
+                          className="px-3 py-1 rounded-full bg-zinc-100 hover:bg-zinc-200 text-zinc-800 font-semibold cursor-pointer"
+                        >
+                          Upload PDF
+                        </button>
                         <button
                           type="button"
                           onClick={() => void handleValidateInvoice(inv.id)}
@@ -837,6 +863,26 @@ export default function DynamicWorkspacePage() {
                   ))}
                 </tbody>
               </table>
+              {filteredInvoices.length === 0 && (
+                <div className="pt-4">
+                  <EmptyState
+                    variant={searchQuery ? "search-empty" : "no-invoices"}
+                  />
+                </div>
+              )}
+              {uploadInvoiceId && (
+                <div className="mt-4 pt-4 border-t border-zinc-100">
+                  <FileUploadZone
+                    orgId={activeOrgId}
+                    invoiceId={uploadInvoiceId}
+                    label="Upload PDF for selected invoice"
+                    onUploaded={() => {
+                      setUploadInvoiceId(null);
+                      void loadOverview(activeOrgId);
+                    }}
+                  />
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -885,7 +931,7 @@ export default function DynamicWorkspacePage() {
               <div className="rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] space-y-3">
                 <h3 className="text-sm font-bold text-zinc-950">Human Action Tasks</h3>
                 {tasks.length === 0 ? (
-                  <p className="text-xs text-zinc-400">No open human tasks yet.</p>
+                  <EmptyState variant="no-tasks" />
                 ) : (
                   tasks.map((t) => (
                     <button
@@ -916,7 +962,7 @@ export default function DynamicWorkspacePage() {
               <div className="rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] space-y-3">
                 <h3 className="text-sm font-bold text-zinc-950">Drafted Blocker Fixes</h3>
                 {blockers.length === 0 ? (
-                  <p className="text-xs text-zinc-400">No blockers logged yet.</p>
+                  <EmptyState variant="no-blockers" />
                 ) : (
                   blockers.map((b) => (
                     <div
