@@ -20,11 +20,9 @@ export function CorebitHero() {
   const [activeTiles, setActiveTiles] = useState<number[]>([0, 1, 4, 5]);
   const { scrollY } = useScroll();
 
-  // Scroll-triggered animations
-  const heroOpacity = useTransform(scrollY, [0, 300], [1, 0]);
-  const heroScale = useTransform(scrollY, [0, 300], [1, 0.95]);
-  const auroraOpacity = useTransform(scrollY, [0, 400], [1, 0.3]);
-  const cardStagger = useTransform(scrollY, [100, 500], [0, 1]);
+  // Subtle scroll depth without vanishing into empty white space
+  const heroScale = useTransform(scrollY, [0, 600], [1, 0.97]);
+  const auroraOpacity = useTransform(scrollY, [0, 500], [1, 0.45]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -50,7 +48,7 @@ export function CorebitHero() {
   const strokeDashoffset = circumference - (readiness / 100) * circumference;
 
   return (
-    <section id="product" className="relative pt-14 pb-20 px-4 overflow-hidden">
+    <section id="product" className="relative pt-14 pb-12 px-4 overflow-hidden">
       {/* Subtle Pastel Aurora Side Glows matching Corebit MP4 */}
       <motion.div
         aria-hidden="true"
@@ -74,8 +72,8 @@ export function CorebitHero() {
       />
 
       <motion.div
-        className="max-w-6xl mx-auto relative z-10 space-y-12"
-        style={{ opacity: heroOpacity, scale: heroScale }}
+        className="max-w-6xl mx-auto relative z-10 space-y-10"
+        style={{ scale: heroScale }}
       >
         {/* Centered Editorial Header */}
         <div className="text-center max-w-2xl mx-auto space-y-5">

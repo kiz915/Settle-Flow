@@ -21,7 +21,7 @@ const trustItems = [
 
 export function TrustBar() {
   return (
-    <section className="py-10 border-y border-zinc-200/60 bg-white">
+    <section className="py-8 border-y border-zinc-200/60 bg-white">
       <div className="max-w-6xl mx-auto px-4 sm:px-6">
         <motion.div
           initial={{ opacity: 0, y: 16 }}
