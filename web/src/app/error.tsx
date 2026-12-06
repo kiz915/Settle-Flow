@@ -1,7 +1,8 @@
 "use client";
 
-import React from "react";
+import React, { useEffect } from "react";
 import Link from "next/link";
+import { captureException } from "@/lib/observability";
 
 export default function GlobalError({
   error,
@@ -10,6 +11,9 @@ export default function GlobalError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  useEffect(() => {
+    captureException(error, { boundary: "global", digest: error.digest });
+  }, [error]);
   return (
     <div className="min-h-screen bg-[#f6f6f7] flex items-center justify-center p-4">
       <div className="max-w-md w-full rounded-3xl bg-white border border-zinc-200 p-7 text-center space-y-4 shadow-[var(--shadow-card)]">
