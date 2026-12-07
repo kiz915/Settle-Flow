@@ -58,6 +58,7 @@ export function TeamIntegrationsPanel({
   const [inviteRole, setInviteRole] = useState("ar_specialist");
   const [webhookUrl, setWebhookUrl] = useState("");
   const [syncingZoho, setSyncingZoho] = useState(false);
+  const [syncingGmail, setSyncingGmail] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   const canManage = currentRole === "owner" || currentRole === "admin";
@@ -204,6 +205,31 @@ export function TeamIntegrationsPanel({
     }
   }
 
+  async function handleSyncGmail() {
+    setSyncingGmail(true);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/v1/organizations/${orgId}/sync/gmail`, {
+        method: "POST",
+      });
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        data?: { checked?: number; blockers_created?: number };
+        error?: { message?: string };
+      } | null;
+      if (!res.ok || !json?.ok) {
+        setNotice(json?.error?.message ?? "Gmail inbox sync failed.");
+      } else {
+        setNotice(
+          `Gmail synced: ${json.data?.blockers_created ?? 0} new AP blocker(s) detected (${json.data?.checked ?? 0} messages checked).`
+        );
+        await loadAll();
+      }
+    } finally {
+      setSyncingGmail(false);
+    }
+  }
+
   async function handleManageBilling() {
     setNotice(null);
     const res = await fetch("/api/v1/billing/portal", {
@@ -345,9 +371,21 @@ export function TeamIntegrationsPanel({
                         {syncingZoho ? "Syncing…" : "Sync Now"}
                       </button>
                     )}
-                    {p.id === "zoho_books" && !connected ? (
+                    {p.id === "gmail" && connected && (
+                      <button
+                        type="button"
+                        disabled={syncingGmail}
+                        onClick={() => void handleSyncGmail()}
+                        className="px-2.5 py-1 rounded-full bg-zinc-950 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        {syncingGmail ? "Syncing…" : "Sync Inbox"}
+                      </button>
+                    )}
+                    {(p.id === "zoho_books" || p.id === "gmail") && !connected ? (
                       <a
-                        href={`/api/v1/integrations/zoho/connect?orgId=${encodeURIComponent(orgId)}`}
+                        href={`/api/v1/integrations/${
+                          p.id === "zoho_books" ? "zoho" : "gmail"
+                        }/connect?orgId=${encodeURIComponent(orgId)}`}
                         className="px-3 py-1 rounded-full text-[11px] font-semibold bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-100"
                       >
                         Connect
