@@ -18,7 +18,7 @@ import { AnalyticsPanel } from "@/components/app/AnalyticsPanel";
 import { DocumentsVaultPanel } from "@/components/app/DocumentsVaultPanel";
 import { TeamIntegrationsPanel } from "@/components/app/TeamIntegrationsPanel";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { StatCardSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
+import { WorkspaceLoadingSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
 import { FileUploadZone } from "@/components/upload/FileUploadZone";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -485,18 +485,7 @@ export default function DynamicWorkspacePage() {
   }
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-[#f6f6f7] p-6 sm:p-10">
-        <div className="max-w-7xl mx-auto space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            <StatCardSkeleton />
-            <StatCardSkeleton />
-            <StatCardSkeleton />
-          </div>
-          <TableSkeleton rows={5} />
-        </div>
-      </div>
-    );
+    return <WorkspaceLoadingSkeleton />;
   }
 
   if (loadError) {

@@ -16,7 +16,7 @@ export function Skeleton({
 }) {
   return (
     <div
-      className={cn(radius, "bg-zinc-100 animate-pulse", className)}
+      className={cn(radius, "bg-zinc-200/65 animate-pulse", className)}
       style={{ width, height, ...style }}
       {...props}
     />
@@ -239,6 +239,68 @@ export function OnboardingStepSkeleton() {
         </div>
       </div>
       <Skeleton className="h-12 w-full rounded-full" />
+    </div>
+  );
+}
+
+export function WorkspaceLoadingSkeleton() {
+  return (
+    <div className="min-h-screen bg-[#f6f6f7]">
+      {/* Corebit Top Nav Skeleton */}
+      <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-zinc-200/70">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Skeleton className="w-8 h-8" radius="rounded-xl" width="2rem" height="2rem" />
+            <Skeleton className="h-5" width="5.5rem" />
+            <Skeleton className="hidden sm:block h-5" radius="rounded-full" width="5rem" />
+          </div>
+          <div className="flex items-center gap-2.5">
+            <Skeleton className="h-8" radius="rounded-full" width="8.5rem" />
+            <Skeleton className="hidden sm:block h-8" radius="rounded-full" width="5rem" />
+            <Skeleton className="h-8" radius="rounded-full" width="5.5rem" />
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+        {/* Hero Split Skeleton */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+          <div className="lg:col-span-7 space-y-4">
+            <Skeleton className="h-6" radius="rounded-full" width="12rem" />
+            <Skeleton className="h-10" width="14rem" />
+            <Skeleton className="h-4" width="75%" />
+            <div className="flex items-center gap-2.5 pt-1">
+              <Skeleton className="h-9" radius="rounded-full" width="8.5rem" />
+              <Skeleton className="h-9" radius="rounded-full" width="7.5rem" />
+            </div>
+          </div>
+          <div className="lg:col-span-5">
+            <div className="rounded-3xl bg-gradient-to-br from-sky-200/70 via-indigo-200/70 to-violet-200/70 p-6 space-y-6 animate-pulse">
+              <div className="flex items-start justify-between">
+                <div className="space-y-2">
+                  <div className="h-3.5 w-28 rounded-lg bg-white/60" />
+                  <div className="h-3 w-24 rounded-lg bg-white/50" />
+                </div>
+                <div className="h-5 w-12 rounded-full bg-white/60" />
+              </div>
+              <div className="h-11 w-40 rounded-xl bg-white/60" />
+            </div>
+          </div>
+        </div>
+
+        {/* Tab Bar + Search Skeleton */}
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200/80 pb-3">
+          <div className="flex items-center gap-6 overflow-x-auto">
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <Skeleton key={idx} className="h-4" width="5.25rem" />
+            ))}
+          </div>
+          <Skeleton className="h-9" radius="rounded-full" width="18rem" />
+        </div>
+
+        {/* Overview 5/7 Split Skeleton */}
+        <DashboardStatsSkeleton />
+      </main>
     </div>
   );
 }
