@@ -22,6 +22,7 @@ interface IntegrationRow {
   id: string;
   provider: string;
   status: string;
+  account_label?: string | null;
   last_synced_at: string | null;
 }
 
@@ -35,7 +36,6 @@ interface AuditRow {
 const PROVIDERS = [
   { id: "zoho_books", label: "Zoho Books", group: "Accounting", comingSoon: false },
   { id: "gmail", label: "Gmail AP Inbox", group: "Mailbox", comingSoon: false },
-  { id: "stripe", label: "Stripe Payments", group: "Payments", comingSoon: false },
   { id: "resend", label: "Resend Email Alerts", group: "Notifications", comingSoon: false },
   { id: "webhook", label: "Outbound Webhooks", group: "API", comingSoon: false },
   { id: "quickbooks", label: "QuickBooks Online", group: "Accounting", comingSoon: true },
@@ -150,13 +150,14 @@ export function TeamIntegrationsPanel({
   }
 
   async function handleToggleProvider(provider: string, currentlyConnected: boolean) {
+    setNotice(null);
     if (provider === "webhook" && !currentlyConnected) {
       const target = webhookUrl.trim();
       if (!target || !/^https?:\/\//i.test(target)) {
         setNotice("Enter a valid https:// webhook URL before connecting.");
         return;
       }
-      await fetch(`/api/v1/organizations/${orgId}/integrations`, {
+      const res = await fetch(`/api/v1/organizations/${orgId}/integrations`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -165,11 +166,18 @@ export function TeamIntegrationsPanel({
           config: { url: target },
         }),
       });
+      const json = (await res.json().catch(() => null)) as {
+        error?: { message?: string };
+      } | null;
+      if (!res.ok) {
+        setNotice(json?.error?.message ?? "Failed to save webhook.");
+        return;
+      }
       setNotice("Outbound webhook endpoint saved and active.");
       await loadAll();
       return;
     }
-    await fetch(`/api/v1/organizations/${orgId}/integrations`, {
+    const res = await fetch(`/api/v1/organizations/${orgId}/integrations`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -177,6 +185,13 @@ export function TeamIntegrationsPanel({
         status: currentlyConnected ? "disconnected" : "connected",
       }),
     });
+    const json = (await res.json().catch(() => null)) as {
+      error?: { message?: string };
+    } | null;
+    if (!res.ok) {
+      setNotice(json?.error?.message ?? "Could not update integration.");
+      return;
+    }
     await loadAll();
   }
 
@@ -228,24 +243,6 @@ export function TeamIntegrationsPanel({
     } finally {
       setSyncingGmail(false);
     }
-  }
-
-  async function handleManageBilling() {
-    setNotice(null);
-    const res = await fetch("/api/v1/billing/portal", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ org_id: orgId }),
-    });
-    const json = (await res.json().catch(() => null)) as {
-      ok?: boolean;
-      data?: { url?: string };
-    } | null;
-    if (res.ok && json?.data?.url) {
-      window.location.href = json.data.url;
-      return;
-    }
-    window.location.href = "/checkout";
   }
 
   return (
@@ -327,40 +324,28 @@ export function TeamIntegrationsPanel({
             <PlugZap className="w-4 h-4 text-emerald-600" />
             Integrations &amp; Notifications
           </h3>
-          {canManage && (
-            <button
-              type="button"
-              onClick={() => void handleManageBilling()}
-              className="px-3 py-1 rounded-full bg-zinc-950 text-white text-[11px] font-semibold hover:bg-zinc-800 cursor-pointer"
-            >
-              Manage Billing
-            </button>
-          )}
         </div>
         <div className="space-y-2 text-xs">
           {PROVIDERS.map((p) => {
             const found = integrations.find((i) => i.provider === p.id);
-            const stripeConfigured =
-              p.id === "stripe" &&
-              Boolean(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY);
-            const connected = found?.status === "connected" || stripeConfigured;
+            const connected = found?.status === "connected";
             return (
               <div
                 key={p.id}
                 className="px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-zinc-200/70 space-y-2"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div>
+                  <div className="min-w-0">
                     <p className="font-semibold text-zinc-950">{p.label}</p>
-                    <p className="text-[11px] text-zinc-500">
+                    <p className="text-[11px] text-zinc-500 truncate">
                       {p.group}
-                      {stripeConfigured ? " • Stripe Connected" : ""}
+                      {found?.account_label ? ` • ${found.account_label}` : ""}
                       {found?.last_synced_at
                         ? ` • Synced ${new Date(found.last_synced_at).toLocaleDateString()}`
                         : ""}
                     </p>
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     {p.id === "zoho_books" && connected && (
                       <button
                         type="button"
@@ -397,22 +382,14 @@ export function TeamIntegrationsPanel({
                     ) : (
                       <button
                         type="button"
-                        onClick={() =>
-                          p.id === "stripe" && canManage
-                            ? void handleManageBilling()
-                            : void handleToggleProvider(p.id, connected)
-                        }
+                        onClick={() => void handleToggleProvider(p.id, connected)}
                         className={`px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
                           connected
                             ? "bg-[#c5f542] text-zinc-950"
                             : "bg-white border border-zinc-200 text-zinc-700"
                         }`}
                       >
-                        {p.id === "stripe" && stripeConfigured
-                          ? "Connected"
-                          : connected
-                          ? "Connected"
-                          : "Connect"}
+                        {connected ? "Connected" : "Connect"}
                       </button>
                     )}
                   </div>

@@ -5,19 +5,20 @@ import { requireOrgMembership } from "@/lib/dal/auth";
 
 const IntegrationSchema = z.object({
   provider: z.enum([
-    "quickbooks",
-    "xero",
     "zoho_books",
     "gmail",
-    "outlook",
-    "stripe",
-    "nvidia_nim",
     "resend",
     "webhook",
+    "quickbooks",
+    "xero",
+    "outlook",
   ]),
-  status: z.enum(["connected", "disconnected", "error"]),
+  status: z.enum(["connected", "disconnected"]),
   config: z.record(z.string(), z.unknown()).optional(),
 });
+
+const OAUTH_ONLY_PROVIDERS = new Set(["zoho_books", "gmail"]);
+const COMING_SOON_PROVIDERS = new Set(["quickbooks", "xero", "outlook"]);
 
 export async function GET(
   _req: NextRequest,
@@ -39,7 +40,43 @@ export async function GET(
     return errJson("QUERY_FAILED", error.message, 500);
   }
 
-  return okJson({ integrations: data ?? [] });
+  const integrations = (data ?? []).map((row) => {
+    const cfg = (row.config ?? {}) as Record<string, unknown>;
+    const hasRefresh = typeof cfg.refresh_token === "string" && cfg.refresh_token.length > 0;
+    const hasWebhookUrl = typeof cfg.url === "string" && /^https?:\/\//i.test(cfg.url);
+
+    let effectiveStatus = row.status;
+    let accountLabel: string | null = null;
+
+    if (OAUTH_ONLY_PROVIDERS.has(row.provider)) {
+      effectiveStatus = row.status === "connected" && hasRefresh ? "connected" : "disconnected";
+      accountLabel =
+        (typeof cfg.zoho_org_name === "string" && cfg.zoho_org_name) ||
+        (typeof cfg.email === "string" && cfg.email) ||
+        null;
+    } else if (row.provider === "webhook") {
+      effectiveStatus = row.status === "connected" && hasWebhookUrl ? "connected" : "disconnected";
+      accountLabel = typeof cfg.url === "string" ? cfg.url : null;
+    } else if (row.provider === "resend") {
+      effectiveStatus =
+        row.status === "connected" && Boolean(process.env.RESEND_API_KEY?.trim())
+          ? "connected"
+          : "disconnected";
+    } else if (COMING_SOON_PROVIDERS.has(row.provider)) {
+      effectiveStatus = "disconnected";
+    }
+
+    return {
+      id: row.id,
+      provider: row.provider,
+      status: effectiveStatus,
+      account_label: accountLabel,
+      last_synced_at: row.last_synced_at,
+      updated_at: row.updated_at,
+    };
+  });
+
+  return okJson({ integrations });
 }
 
 export async function POST(
@@ -66,37 +103,67 @@ export async function POST(
     );
   }
 
+  const { provider, status, config } = parsed.data;
   const db = access.auth.supabase;
+
+  if (COMING_SOON_PROVIDERS.has(provider)) {
+    return errJson(
+      "PROVIDER_COMING_SOON",
+      `${provider} OAuth integration is coming soon and cannot be toggled manually.`,
+      400
+    );
+  }
+
+  if (OAUTH_ONLY_PROVIDERS.has(provider) && status === "connected") {
+    return errJson(
+      "OAUTH_REQUIRED",
+      `${provider} must be connected via its OAuth flow.`,
+      400
+    );
+  }
+
+  if (provider === "webhook" && status === "connected") {
+    const url = typeof config?.url === "string" ? config.url.trim() : "";
+    if (!url || !/^https?:\/\//i.test(url)) {
+      return errJson(
+        "INVALID_WEBHOOK_URL",
+        "A valid https:// webhook URL is required.",
+        400
+      );
+    }
+  }
+
+  if (provider === "resend" && status === "connected" && !process.env.RESEND_API_KEY?.trim()) {
+    return errJson(
+      "RESEND_NOT_CONFIGURED",
+      "RESEND_API_KEY is not configured on the server.",
+      503
+    );
+  }
+
+  const nextConfig =
+    status === "disconnected" && OAUTH_ONLY_PROVIDERS.has(provider)
+      ? {}
+      : config ?? {};
+
   const { data, error } = await db
     .from("organization_integrations")
     .upsert(
       {
         organization_id: orgId,
-        provider: parsed.data.provider,
-        status: parsed.data.status,
-        config: parsed.data.config ?? {},
-        last_synced_at:
-          parsed.data.status === "connected" ? new Date().toISOString() : null,
-        updated_by: access.auth.userId,
-        updated_at: new Date().toISOString(),
+        provider,
+        status,
+        config: nextConfig,
+        last_synced_at: status === "connected" ? new Date().toISOString() : null,
       },
       { onConflict: "organization_id,provider" }
     )
-    .select("id, provider, status, config, last_synced_at, updated_at")
+    .select("id, provider, status, last_synced_at")
     .single();
 
   if (error) {
-    return errJson("UPSERT_FAILED", error.message, 400);
+    return errJson("UPSERT_FAILED", error.message, 500);
   }
-
-  await db.from("audit_logs").insert({
-    organization_id: orgId,
-    actor_user_id: access.auth.userId,
-    action: "integration.updated",
-    target_type: "organization_integration",
-    target_id: data?.id ?? parsed.data.provider,
-    metadata: { provider: parsed.data.provider, status: parsed.data.status },
-  });
 
   return okJson({ integration: data });
 }
