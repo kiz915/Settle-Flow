@@ -2,12 +2,7 @@ import { NextRequest } from "next/server";
 import { errJson, okJson } from "@/lib/contracts/api-responses";
 import { ApprovalDecisionSchema } from "@/lib/contracts/schemas";
 import { requireOrgMembership } from "@/lib/dal/auth";
-import { sendEmailViaResend } from "@/lib/integrations/email-sender";
-import {
-  getGmailConfig,
-  refreshGmailAccessToken,
-  sendGmailMessage,
-} from "@/lib/integrations/gmail";
+import { sendOrgEmail } from "@/lib/integrations/email-sender";
 import { dispatchOrgWebhook } from "@/lib/integrations/webhook-dispatch";
 
 export async function POST(
@@ -79,48 +74,14 @@ export async function POST(
             .maybeSingle();
 
           if (client?.contact_email) {
-            const { data: gmailInt } = await db
-              .from("organization_integrations")
-              .select("status, config")
-              .eq("organization_id", orgId)
-              .eq("provider", "gmail")
-              .maybeSingle();
-
-            const gmailCfg = (gmailInt?.config ?? {}) as {
-              refresh_token?: string;
-              email?: string;
-            };
-            const gOAuth = getGmailConfig(req.nextUrl.origin);
-
-            if (
-              gmailInt?.status === "connected" &&
-              gmailCfg.refresh_token &&
-              gOAuth.clientId &&
-              gOAuth.clientSecret
-            ) {
-              const token = await refreshGmailAccessToken({
-                refreshToken: gmailCfg.refresh_token,
-                clientId: gOAuth.clientId,
-                clientSecret: gOAuth.clientSecret,
-              });
-              if (token) {
-                emailResult = await sendGmailMessage({
-                  accessToken: token,
-                  to: client.contact_email,
-                  subject: draft.subject,
-                  text: draft.body,
-                  fromEmail: gmailCfg.email,
-                });
-              }
-            }
-
-            if (!emailResult?.sent) {
-              emailResult = await sendEmailViaResend({
-                to: client.contact_email,
-                subject: draft.subject,
-                text: draft.body,
-              });
-            }
+            emailResult = await sendOrgEmail({
+              supabase: db,
+              orgId,
+              reqOrigin: req.nextUrl.origin,
+              to: client.contact_email,
+              subject: draft.subject,
+              text: draft.body,
+            });
 
             if (emailResult.sent) {
               await db

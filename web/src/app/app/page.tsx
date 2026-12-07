@@ -121,6 +121,11 @@ export default function DynamicWorkspacePage() {
 
   const [replyInvoiceId, setReplyInvoiceId] = useState("");
   const [replyText, setReplyText] = useState("");
+  const [editingBlockerId, setEditingBlockerId] = useState<string | null>(null);
+  const [draftSubjectEdit, setDraftSubjectEdit] = useState("");
+  const [draftBodyEdit, setDraftBodyEdit] = useState("");
+  const [draftToEmail, setDraftToEmail] = useState("");
+  const [sendingBlockerId, setSendingBlockerId] = useState<string | null>(null);
 
   const loadOverview = useCallback(async (orgId: string) => {
     const res = await fetch(`/api/v1/organizations/${orgId}/overview`);
@@ -396,6 +401,55 @@ export default function DynamicWorkspacePage() {
     });
     toast.success(nextStatus === "done" ? "Task marked done" : "Task reopened");
     await loadOverview(activeOrgId);
+  }
+
+  async function handleBlockerAction(
+    b: BlockerRow,
+    action: "send" | "resolve"
+  ) {
+    if (!activeOrgId) return;
+    setSendingBlockerId(b.id);
+    setNotice(null);
+    const isEditing = editingBlockerId === b.id;
+    try {
+      const res = await fetch(
+        `/api/v1/organizations/${activeOrgId}/blockers/${b.id}/send`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action,
+            subject: isEditing ? draftSubjectEdit : b.draft_subject ?? undefined,
+            body: isEditing ? draftBodyEdit : b.draft_body ?? undefined,
+            to_email: isEditing && draftToEmail.trim() ? draftToEmail.trim() : undefined,
+          }),
+        }
+      );
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        data?: { email_delivery?: { provider?: string } };
+        error?: { message?: string };
+      } | null;
+      if (!res.ok || !json?.ok) {
+        toast.error(json?.error?.message ?? "Failed to process blocker draft.");
+        if (json?.error?.message?.includes("contact email")) {
+          setEditingBlockerId(b.id);
+          setDraftSubjectEdit(b.draft_subject ?? "");
+          setDraftBodyEdit(b.draft_body ?? "");
+        }
+        return;
+      }
+      toast.success(
+        action === "send"
+          ? `Reply sent via ${json.data?.email_delivery?.provider ?? "email"} & blocker resolved.`
+          : "Blocker marked as resolved."
+      );
+      setEditingBlockerId(null);
+      setDraftToEmail("");
+      await loadOverview(activeOrgId);
+    } finally {
+      setSendingBlockerId(null);
+    }
   }
 
   if (loading) {
@@ -1006,21 +1060,97 @@ export default function DynamicWorkspacePage() {
                 {blockers.length === 0 ? (
                   <EmptyState variant="no-blockers" />
                 ) : (
-                  blockers.map((b) => (
-                    <div
-                      key={b.id}
-                      className="p-4 rounded-2xl bg-slate-50 border border-zinc-200/70 space-y-1.5 text-xs"
-                    >
-                      <div className="flex justify-between">
-                        <span className="font-mono font-semibold text-violet-700">
-                          {b.category}
-                        </span>
-                        <span className="text-zinc-400">{b.status}</span>
+                  blockers.map((b) => {
+                    const isEditing = editingBlockerId === b.id;
+                    const isResolved = b.status === "resolved";
+                    const busy = sendingBlockerId === b.id;
+                    return (
+                      <div
+                        key={b.id}
+                        className="p-4 rounded-2xl bg-slate-50 border border-zinc-200/70 space-y-2 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-semibold text-violet-700">
+                            {b.category}
+                          </span>
+                          <span
+                            className={cn(
+                              "px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase",
+                              isResolved
+                                ? "bg-emerald-100 text-emerald-700"
+                                : "bg-amber-100 text-amber-800"
+                            )}
+                          >
+                            {b.status}
+                          </span>
+                        </div>
+                        {isEditing ? (
+                          <div className="space-y-2">
+                            <input
+                              type="email"
+                              value={draftToEmail}
+                              onChange={(e) => setDraftToEmail(e.target.value)}
+                              placeholder="Recipient email (optional if client has email)"
+                              className="w-full px-3 py-1.5 rounded-xl bg-white border border-zinc-200 text-xs"
+                            />
+                            <input
+                              type="text"
+                              value={draftSubjectEdit}
+                              onChange={(e) => setDraftSubjectEdit(e.target.value)}
+                              className="w-full px-3 py-1.5 rounded-xl bg-white border border-zinc-200 text-xs font-semibold"
+                            />
+                            <textarea
+                              rows={4}
+                              value={draftBodyEdit}
+                              onChange={(e) => setDraftBodyEdit(e.target.value)}
+                              className="w-full px-3 py-1.5 rounded-xl bg-white border border-zinc-200 text-xs"
+                            />
+                          </div>
+                        ) : (
+                          <>
+                            <p className="font-semibold text-zinc-950">{b.draft_subject}</p>
+                            <p className="text-zinc-600 whitespace-pre-wrap">{b.draft_body}</p>
+                          </>
+                        )}
+                        {!isResolved && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleBlockerAction(b, "send")}
+                              className="px-3.5 py-1.5 rounded-full bg-zinc-950 text-white text-[11px] font-semibold hover:bg-zinc-800 cursor-pointer disabled:opacity-50"
+                            >
+                              {busy ? "Sending…" : "Approve & Send"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => {
+                                if (isEditing) {
+                                  setEditingBlockerId(null);
+                                } else {
+                                  setEditingBlockerId(b.id);
+                                  setDraftSubjectEdit(b.draft_subject ?? "");
+                                  setDraftBodyEdit(b.draft_body ?? "");
+                                }
+                              }}
+                              className="px-3 py-1.5 rounded-full bg-white border border-zinc-200 text-zinc-700 text-[11px] font-semibold hover:bg-zinc-100 cursor-pointer"
+                            >
+                              {isEditing ? "Cancel Edit" : "Edit Draft"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleBlockerAction(b, "resolve")}
+                              className="px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold hover:bg-emerald-100 cursor-pointer"
+                            >
+                              Mark Resolved
+                            </button>
+                          </div>
+                        )}
                       </div>
-                      <p className="font-semibold text-zinc-950">{b.draft_subject}</p>
-                      <p className="text-zinc-600 whitespace-pre-wrap">{b.draft_body}</p>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>

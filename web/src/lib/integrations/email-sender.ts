@@ -1,3 +1,10 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  getGmailConfig,
+  refreshGmailAccessToken,
+  sendGmailMessage,
+} from "@/lib/integrations/gmail";
+
 export interface SendEmailInput {
   to: string;
   subject: string;
@@ -7,7 +14,7 @@ export interface SendEmailInput {
 
 export interface SendEmailResult {
   sent: boolean;
-  provider: "resend";
+  provider: "gmail" | "resend";
   id?: string;
   error?: string;
 }
@@ -65,4 +72,57 @@ export async function sendEmailViaResend(
       error: err instanceof Error ? err.message : "Failed to send email",
     };
   }
+}
+
+export async function sendOrgEmail(params: {
+  supabase: SupabaseClient;
+  orgId: string;
+  reqOrigin?: string;
+  to: string;
+  subject: string;
+  text: string;
+}): Promise<SendEmailResult> {
+  const { data: gmailInt } = await params.supabase
+    .from("organization_integrations")
+    .select("status, config")
+    .eq("organization_id", params.orgId)
+    .eq("provider", "gmail")
+    .maybeSingle();
+
+  const gmailCfg = (gmailInt?.config ?? {}) as {
+    refresh_token?: string;
+    email?: string;
+  };
+  const gOAuth = getGmailConfig(params.reqOrigin);
+
+  if (
+    gmailInt?.status === "connected" &&
+    gmailCfg.refresh_token &&
+    gOAuth.clientId &&
+    gOAuth.clientSecret
+  ) {
+    const token = await refreshGmailAccessToken({
+      refreshToken: gmailCfg.refresh_token,
+      clientId: gOAuth.clientId,
+      clientSecret: gOAuth.clientSecret,
+    });
+    if (token) {
+      const gmailRes = await sendGmailMessage({
+        accessToken: token,
+        to: params.to,
+        subject: params.subject,
+        text: params.text,
+        fromEmail: gmailCfg.email,
+      });
+      if (gmailRes.sent) {
+        return { sent: true, provider: "gmail", id: gmailRes.id };
+      }
+    }
+  }
+
+  return sendEmailViaResend({
+    to: params.to,
+    subject: params.subject,
+    text: params.text,
+  });
 }
