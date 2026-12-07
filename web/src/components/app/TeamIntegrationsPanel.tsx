@@ -33,14 +33,14 @@ interface AuditRow {
 }
 
 const PROVIDERS = [
-  { id: "quickbooks", label: "QuickBooks Online", group: "Accounting" },
-  { id: "xero", label: "Xero", group: "Accounting" },
-  { id: "zoho_books", label: "Zoho Books", group: "Accounting" },
-  { id: "gmail", label: "Gmail AP Inbox", group: "Mailbox" },
-  { id: "outlook", label: "Outlook 365 Inbox", group: "Mailbox" },
-  { id: "stripe", label: "Stripe Payments", group: "Payments" },
-  { id: "resend", label: "Resend Email Alerts", group: "Notifications" },
-  { id: "webhook", label: "Outbound Webhooks", group: "API" },
+  { id: "zoho_books", label: "Zoho Books", group: "Accounting", comingSoon: false },
+  { id: "gmail", label: "Gmail AP Inbox", group: "Mailbox", comingSoon: false },
+  { id: "stripe", label: "Stripe Payments", group: "Payments", comingSoon: false },
+  { id: "resend", label: "Resend Email Alerts", group: "Notifications", comingSoon: false },
+  { id: "webhook", label: "Outbound Webhooks", group: "API", comingSoon: false },
+  { id: "quickbooks", label: "QuickBooks Online", group: "Accounting", comingSoon: true },
+  { id: "xero", label: "Xero", group: "Accounting", comingSoon: true },
+  { id: "outlook", label: "Outlook 365 Inbox", group: "Mailbox", comingSoon: true },
 ] as const;
 
 export function TeamIntegrationsPanel({
@@ -381,7 +381,11 @@ export function TeamIntegrationsPanel({
                         {syncingGmail ? "Syncing…" : "Sync Inbox"}
                       </button>
                     )}
-                    {(p.id === "zoho_books" || p.id === "gmail") && !connected ? (
+                    {p.comingSoon ? (
+                      <span className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-zinc-200/70 text-zinc-500">
+                        Coming Soon
+                      </span>
+                    ) : (p.id === "zoho_books" || p.id === "gmail") && !connected ? (
                       <a
                         href={`/api/v1/integrations/${
                           p.id === "zoho_books" ? "zoho" : "gmail"

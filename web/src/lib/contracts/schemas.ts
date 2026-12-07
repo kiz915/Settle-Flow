@@ -18,6 +18,7 @@ export const CreateOrganizationSchema = z.object({
 
 export const CreateClientSchema = z.object({
   name: z.string().min(2).max(160),
+  contact_email: z.string().email().nullable().optional(),
   tax_id: z.string().max(64).nullable().optional(),
   payment_terms_days: z.number().int().min(0).max(365).default(30),
   portal_url: z.string().url().nullable().optional(),

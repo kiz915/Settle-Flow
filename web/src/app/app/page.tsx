@@ -112,7 +112,9 @@ export default function DynamicWorkspacePage() {
 
   // Forms
   const [clientName, setClientName] = useState("");
+  const [clientEmail, setClientEmail] = useState("");
   const [clientTaxId, setClientTaxId] = useState("");
+  const [sendingInvoiceId, setSendingInvoiceId] = useState<string | null>(null);
   const [invClientId, setInvClientId] = useState("");
   const [invNumber, setInvNumber] = useState("INV-101");
   const [invTotal, setInvTotal] = useState("25000.00");
@@ -295,12 +297,14 @@ export default function DynamicWorkspacePage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         name: clientName.trim(),
+        contact_email: clientEmail.trim() || null,
         tax_id: clientTaxId.trim() || null,
         payment_terms_days: 30,
       }),
     });
     if (res.ok) {
       setClientName("");
+      setClientEmail("");
       setClientTaxId("");
       setNotice("Client added to your organization database.");
       toast.success("Client added to your organization database.");
@@ -401,6 +405,32 @@ export default function DynamicWorkspacePage() {
     });
     toast.success(nextStatus === "done" ? "Task marked done" : "Task reopened");
     await loadOverview(activeOrgId);
+  }
+
+  async function handleSendInvoice(invoiceId: string) {
+    if (!activeOrgId) return;
+    setSendingInvoiceId(invoiceId);
+    try {
+      const res = await fetch(
+        `/api/v1/organizations/${activeOrgId}/invoices/${invoiceId}/send`,
+        { method: "POST" }
+      );
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        data?: { email_delivery?: { provider?: string } };
+        error?: { message?: string };
+      } | null;
+      if (!res.ok || !json?.ok) {
+        toast.error(json?.error?.message ?? "Failed to send invoice email.");
+        return;
+      }
+      toast.success(
+        `Invoice sent via ${json.data?.email_delivery?.provider ?? "email"}.`
+      );
+      await loadOverview(activeOrgId);
+    } finally {
+      setSendingInvoiceId(null);
+    }
   }
 
   async function handleBlockerAction(
@@ -841,6 +871,13 @@ export default function DynamicWorkspacePage() {
                 className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-zinc-200 text-xs"
               />
               <input
+                type="email"
+                value={clientEmail}
+                onChange={(e) => setClientEmail(e.target.value)}
+                placeholder="AP Contact Email (for sending invoices & replies)"
+                className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-zinc-200 text-xs"
+              />
+              <input
                 value={clientTaxId}
                 onChange={(e) => setClientTaxId(e.target.value)}
                 placeholder="GSTIN / Tax ID (optional)"
@@ -953,6 +990,14 @@ export default function DynamicWorkspacePage() {
                           className="px-3 py-1 rounded-full bg-violet-100 hover:bg-violet-200 text-violet-800 font-semibold cursor-pointer"
                         >
                           Queue Validation
+                        </button>
+                        <button
+                          type="button"
+                          disabled={sendingInvoiceId === inv.id}
+                          onClick={() => void handleSendInvoice(inv.id)}
+                          className="px-3 py-1 rounded-full bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          {sendingInvoiceId === inv.id ? "Sending…" : "Send Email"}
                         </button>
                       </td>
                     </tr>
