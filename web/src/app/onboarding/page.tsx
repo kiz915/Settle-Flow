@@ -286,6 +286,14 @@ export default function OnboardingPage() {
       }
 
       localStorage.removeItem("settleflow_onboarding_draft");
+      await fetch("/api/v1/organizations", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          organization_id: createdOrgId,
+          onboarding_completed: true,
+        }),
+      }).catch(() => {});
       toast.success("First client & invoice created! Opening workspace...");
       router.push("/app");
       router.refresh();

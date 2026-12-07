@@ -68,3 +68,28 @@ export async function POST(req: NextRequest) {
 
   return okJson({ id: orgId, name, slug: finalSlug, country, default_currency }, 201);
 }
+
+export async function PATCH(req: NextRequest) {
+  const auth = await requireUser();
+  if (!auth) {
+    return errJson("UNAUTHENTICATED", "Please sign in to continue.", 401);
+  }
+  const body = (await req.json().catch(() => null)) as {
+    organization_id?: string;
+    onboarding_completed?: boolean;
+  } | null;
+
+  if (!body?.organization_id) {
+    return errJson("VALIDATION_ERROR", "organization_id is required.", 400);
+  }
+
+  const { error } = await auth.supabase
+    .from("organizations")
+    .update({ onboarding_completed: Boolean(body.onboarding_completed ?? true) })
+    .eq("id", body.organization_id);
+
+  if (error) {
+    return errJson("UPDATE_FAILED", error.message, 400);
+  }
+  return okJson({ updated: true });
+}

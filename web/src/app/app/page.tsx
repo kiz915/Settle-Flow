@@ -18,7 +18,6 @@ import { UserMenu } from "@/components/ui/Avatar";
 import { AiAdminAutomationsPanel } from "@/components/app/AiAdminAutomationsPanel";
 import { AnalyticsPanel } from "@/components/app/AnalyticsPanel";
 import { DocumentsVaultPanel } from "@/components/app/DocumentsVaultPanel";
-import { OutreachKitView } from "@/components/app/OutreachKitView";
 import { TeamIntegrationsPanel } from "@/components/app/TeamIntegrationsPanel";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { StatCardSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
@@ -34,8 +33,7 @@ type TabId =
   | "documents"
   | "analytics"
   | "team"
-  | "ai_admin"
-  | "outreach";
+  | "ai_admin";
 
 interface OrgSummary {
   id: string;
@@ -641,7 +639,6 @@ export default function DynamicWorkspacePage() {
                 ...(role === "owner" || role === "admin" || role === "finance_manager"
                   ? [{ id: "ai_admin" as TabId, label: "AI Admin & Automations" }]
                   : []),
-                { id: "outreach", label: "Outreach Kit" },
               ] as Array<{ id: TabId; label: string }>
             ).map((item) => {
               const active = activeTab === item.id;
@@ -1062,8 +1059,6 @@ export default function DynamicWorkspacePage() {
         {activeTab === "ai_admin" && (
           <AiAdminAutomationsPanel orgId={activeOrgId} />
         )}
-
-        {activeTab === "outreach" && <OutreachKitView />}
       </main>
     </div>
   );

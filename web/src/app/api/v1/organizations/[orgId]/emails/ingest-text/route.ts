@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { classifyBlocker, generateReplyDraft } from "@/lib/ai-engine";
+import { isNvidiaConfigured, runNvidiaCompletion } from "@/lib/ai/nvidia-nim";
 import { errJson, okJson } from "@/lib/contracts/api-responses";
 import { requireOrgMembership } from "@/lib/dal/auth";
 import { DEFAULT_SETTINGS } from "@/lib/seed-data";
@@ -53,12 +54,13 @@ export async function POST(
     .maybeSingle();
 
   const category = classifyBlocker(reply_text);
-  const draft = generateReplyDraft(
+  const amountNum = Number(invoice.total);
+  const fallbackDraft = generateReplyDraft(
     {
       invoiceNumber: invoice.invoice_number,
       clientName: client?.name ?? "Client",
       contactName: "AP Team",
-      amount: Number(invoice.total),
+      amount: amountNum,
       dueDate: invoice.due_date,
       daysOverdue: Math.max(
         1,
@@ -71,6 +73,34 @@ export async function POST(
     DEFAULT_SETTINGS
   );
 
+  let draftSubject = fallbackDraft.subject;
+  let draftBody = fallbackDraft.body;
+
+  if (isNvidiaConfigured() && category !== "dispute_flagged") {
+    try {
+      const aiRes = await runNvidiaCompletion({
+        model: "nvidia/nemotron-3.5-lightning-30b-a3b",
+        systemPrompt:
+          "You are SettleFlow AR Copilot. Draft a polite, concise B2B reply to resolve the AP blocker. Keep the exact invoice number and exact invoice amount unchanged. Output JSON with keys 'subject' and 'body' only.",
+        userPrompt: `Invoice: ${invoice.invoice_number}\nClient: ${client?.name ?? "Client"}\nAmount: ${amountNum}\nBlocker: ${category}\nAP Reply: ${reply_text}`,
+        maxTokens: 500,
+      });
+      const jsonMatch = aiRes.text.match(/\{[\s\S]*\}/);
+      if (jsonMatch) {
+        const parsedAi = JSON.parse(jsonMatch[0]) as {
+          subject?: string;
+          body?: string;
+        };
+        if (parsedAi.subject && parsedAi.body) {
+          draftSubject = parsedAi.subject;
+          draftBody = parsedAi.body;
+        }
+      }
+    } catch {
+      // Fall back to deterministic ledger-safe draft
+    }
+  }
+
   const { data: blocker, error: bErr } = await db
     .from("blockers")
     .insert({
@@ -79,8 +109,8 @@ export async function POST(
       category,
       status: "open",
       summary: reply_text.slice(0, 280),
-      draft_subject: draft.subject,
-      draft_body: draft.body,
+      draft_subject: draftSubject,
+      draft_body: draftBody,
     })
     .select("id, invoice_id, category, status, summary, draft_subject, draft_body, created_at")
     .single();
