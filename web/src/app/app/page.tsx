@@ -3,15 +3,18 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { motion } from "motion/react";
 import {
+  BarChart3,
   CheckCircle2,
   CheckSquare,
+  FileText,
+  FolderLock,
+  LayoutDashboard,
   LogOut,
+  MessageSquareWarning,
   Plus,
   Search,
-  ShieldCheck,
-  Wifi,
+  Users,
   WifiOff,
 } from "lucide-react";
 import { UserMenu } from "@/components/ui/Avatar";
@@ -105,6 +108,8 @@ export default function DynamicWorkspacePage() {
 
   const [activeTab, setActiveTab] = useState<TabId>("overview");
   const [searchQuery, setSearchQuery] = useState("");
+  const [showClientForm, setShowClientForm] = useState(false);
+  const [showInvoiceForm, setShowInvoiceForm] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(true);
@@ -306,6 +311,7 @@ export default function DynamicWorkspacePage() {
       setClientName("");
       setClientEmail("");
       setClientTaxId("");
+      setShowClientForm(false);
       setNotice("Client added to your organization database.");
       toast.success("Client added to your organization database.");
       await loadOverview(activeOrgId);
@@ -538,188 +544,198 @@ export default function DynamicWorkspacePage() {
 
   const clientMap = Object.fromEntries(clients.map((c) => [c.id, c.name]));
 
-  return (
-    <div className="min-h-screen bg-[#f6f6f7] text-zinc-950">
-      {/* Corebit Top Nav */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-zinc-200/70">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <Link href="/" className="flex items-center gap-2.5">
-              <span className="w-8 h-8 rounded-xl bg-[#c5f542] flex items-center justify-center text-zinc-950">
-                <CheckSquare className="w-4 h-4" />
-              </span>
-              <span className="font-bold text-base tracking-tight text-zinc-950">
-                SettleFlow
-              </span>
-            </Link>
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-              <ShieldCheck className="w-3 h-3" />
-              RLS Isolated • {role}
-            </span>
-            <span
-              className={cn(
-                "hidden md:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold border",
-                realtimeLive
-                  ? "bg-lime-50 text-zinc-800 border-lime-300"
-                  : "bg-zinc-50 text-zinc-400 border-zinc-200"
-              )}
-            >
-              <Wifi className="w-3 h-3" />
-              {realtimeLive ? "Live Sync" : "Connecting"}
-            </span>
-          </div>
+  const navItems: Array<{
+    id: TabId;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: number;
+  }> = [
+    { id: "overview", label: "Overview", icon: LayoutDashboard },
+    { id: "invoices", label: "Invoices", icon: FileText, badge: openInvoices.length || undefined },
+    {
+      id: "blockers",
+      label: "Blockers",
+      icon: MessageSquareWarning,
+      badge: blockers.filter((b) => b.status === "open").length || undefined,
+    },
+    { id: "documents", label: "Documents", icon: FolderLock },
+    { id: "analytics", label: "Analytics", icon: BarChart3 },
+    { id: "team", label: "Team & Integrations", icon: Users },
+  ];
 
-          <div className="flex items-center gap-2.5">
-            <select
-              aria-label="Select organization"
-              value={activeOrgId}
-              onChange={(e) => {
-                setActiveOrgId(e.target.value);
-                try {
-                  localStorage.setItem("settleflow_last_org_id", e.target.value);
-                } catch {
-                  // ignore
-                }
-                void loadOverview(e.target.value);
-              }}
-              className="px-3 py-1.5 rounded-full bg-zinc-100 text-xs font-semibold text-zinc-900"
-            >
-              {orgs.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name} ({o.default_currency})
-                </option>
-              ))}
-            </select>
-            <Link
-              href="/checkout"
-              className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#c5f542] text-xs font-semibold text-zinc-950"
-            >
-              {(activeOrg?.plan ?? "trial").toUpperCase()}
-              {(activeOrg?.plan ?? "trial") === "trial" ? " • Upgrade" : ""}
-            </Link>
+  const pageTitles: Record<TabId, { title: string; subtitle: string }> = {
+    overview: { title: "Overview", subtitle: `${activeOrg?.name ?? "Workspace"} • Receivables snapshot` },
+    invoices: { title: "Invoices & Clients", subtitle: "Manage clients, invoice drafts, PDFs, and email delivery" },
+    blockers: { title: "AP Blockers & Tasks", subtitle: "Resolve client AP replies and approve outbound drafts" },
+    documents: { title: "Compliance Vault", subtitle: "Store W-9, COI, and GST certificates with signed access" },
+    analytics: { title: "Cash & Analytics", subtitle: "Aging buckets, client exposure, and payment ledger" },
+    team: { title: "Team & Integrations", subtitle: "Manage members, Zoho Books, Gmail, and webhooks" },
+  };
+
+  const openBlockersCount = blockers.filter((b) => b.status === "open").length;
+
+  return (
+    <div className="min-h-screen bg-[#fafafa] text-zinc-950 flex">
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-zinc-200/80 z-30">
+        <div className="h-16 px-5 flex items-center justify-between border-b border-zinc-100">
+          <Link href="/" className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-xl bg-[#c5f542] flex items-center justify-center text-zinc-950">
+              <CheckSquare className="w-4 h-4" />
+            </span>
+            <span className="font-bold text-base tracking-tight text-zinc-950">
+              SettleFlow
+            </span>
+          </Link>
+          <span
+            title={realtimeLive ? "Live updates connected" : "Connecting"}
+            className={cn(
+              "w-2 h-2 rounded-full",
+              realtimeLive ? "bg-emerald-500" : "bg-zinc-300"
+            )}
+          />
+        </div>
+
+        <div className="px-4 py-3 border-b border-zinc-100">
+          <select
+            aria-label="Select organization"
+            value={activeOrgId}
+            onChange={(e) => {
+              setActiveOrgId(e.target.value);
+              try {
+                localStorage.setItem("settleflow_last_org_id", e.target.value);
+              } catch {
+                // ignore
+              }
+              void loadOverview(e.target.value);
+            }}
+            className="w-full px-3 py-2 rounded-xl bg-zinc-50 border border-zinc-200/80 text-xs font-semibold text-zinc-900 focus:outline-none"
+          >
+            {orgs.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name} ({o.default_currency})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <nav className="flex-1 px-3 py-4 space-y-1">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={cn(
+                  "w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition-colors cursor-pointer",
+                  active
+                    ? "bg-zinc-950 text-white font-semibold"
+                    : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950"
+                )}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Icon className="w-4 h-4" />
+                  <span>{item.label}</span>
+                </span>
+                {item.badge !== undefined && (
+                  <span
+                    className={cn(
+                      "px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold",
+                      active
+                        ? "bg-white/20 text-white"
+                        : "bg-zinc-100 text-zinc-700"
+                    )}
+                  >
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="p-3 border-t border-zinc-100 space-y-2">
+          <div className="flex items-center gap-2.5 px-2 py-1.5">
+            <UserMenu
+              user={{ name: null, email: userEmail, avatar_url: null }}
+              onSignOut={handleSignOut}
+              onProfileClick={() => router.push("/profile")}
+            />
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-medium text-zinc-900 truncate">{userEmail}</p>
+              <p className="text-[11px] text-zinc-400 capitalize">{role.replace("_", " ")}</p>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
             <Link
               href="/onboarding"
-              className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-zinc-100 hover:bg-zinc-200 text-xs font-semibold text-zinc-800"
+              className="flex items-center justify-center gap-1 py-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-[11px] font-semibold text-zinc-800"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-3 h-3" />
               New Org
-            </Link>
-            <Link
-              href="/profile"
-              className="hidden sm:inline-flex px-3 py-1.5 rounded-full bg-zinc-100 hover:bg-zinc-200 text-xs font-semibold text-zinc-800"
-            >
-              Profile
             </Link>
             <button
               type="button"
               onClick={handleSignOut}
-              aria-label="Sign out"
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-zinc-950 text-white text-xs font-semibold cursor-pointer"
+              className="flex items-center justify-center gap-1 py-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-[11px] font-semibold text-zinc-800 cursor-pointer"
             >
-              <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Sign out</span>
+              <LogOut className="w-3 h-3" />
+              Sign out
             </button>
           </div>
         </div>
-      </header>
+      </aside>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-        {!isOnline && (
-          <div className="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs font-medium text-amber-900 flex items-center gap-2">
-            <WifiOff className="w-4 h-4 shrink-0" />
-            <span>You appear to be offline. Changes will not save until your connection returns.</span>
-          </div>
-        )}
-
-        {notice && (
-          <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs font-medium text-emerald-800 flex items-center justify-between">
-            <span>{notice}</span>
-            <button
-              type="button"
-              onClick={() => setNotice(null)}
-              className="text-emerald-700 font-bold cursor-pointer"
-            >
-              ×
-            </button>
-          </div>
-        )}
-
-        {/* Hero Split */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-          <div className="lg:col-span-7 space-y-4">
-            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-zinc-950">
-              {activeOrg?.name}
-            </h1>
-            <p className="text-xs sm:text-sm text-zinc-500 max-w-xl leading-relaxed flex items-center gap-2">
-              <UserMenu
-                user={{
-                  name: null,
-                  email: userEmail,
-                  avatar_url: null,
-                }}
-                onSignOut={handleSignOut}
-                onProfileClick={() => setActiveTab("team")}
-              />
-              <span>All clients, invoices, blockers, and tasks below belong strictly to your
-              organization via Supabase Row Level Security.</span>
-            </p>
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => setActiveTab("blockers")}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-zinc-950 text-white text-xs font-semibold cursor-pointer"
-              >
-                <span>Open Blockers</span>
-                <span className="w-5 h-5 rounded-full bg-rose-500 text-white text-[10px] font-mono flex items-center justify-center">
-                  {blockers.length}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("invoices")}
-                className="px-4 py-2 rounded-full bg-[#c5f542] text-zinc-950 text-xs font-semibold cursor-pointer"
-              >
-                + Add Client / Invoice
-              </button>
-            </div>
-          </div>
-
-          <div className="lg:col-span-5">
-            <div className="rounded-3xl bg-gradient-to-br from-sky-400 via-indigo-400 to-violet-400 p-6 text-white shadow-[var(--shadow-card)]">
-              <div className="flex items-start justify-between">
-                <div>
-                  <p className="text-xs font-semibold text-white/90">
-                    Open Receivables
-                  </p>
-                  <p className="text-[11px] text-white/80 mt-0.5">
-                    {openInvoices.length} open • {clients.length} client(s)
-                  </p>
-                </div>
-                <span className="px-2.5 py-1 rounded-full bg-white/20 text-[10px] font-mono font-semibold">
-                  {activeOrg?.default_currency}
-                </span>
+      {/* Main Content */}
+      <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
+        {/* Top Bar */}
+        <header className="sticky top-0 z-20 bg-white/90 backdrop-blur-md border-b border-zinc-200/80">
+          <div className="max-w-6xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <Link href="/" className="lg:hidden w-8 h-8 rounded-xl bg-[#c5f542] flex items-center justify-center text-zinc-950 shrink-0">
+                <CheckSquare className="w-4 h-4" />
+              </Link>
+              <div className="min-w-0">
+                <h1 className="text-base font-semibold tracking-tight text-zinc-950 truncate">
+                  {pageTitles[activeTab].title}
+                </h1>
+                <p className="hidden sm:block text-xs text-zinc-500 truncate">
+                  {pageTitles[activeTab].subtitle}
+                </p>
               </div>
-              <p className="font-mono tabular-money text-4xl sm:text-5xl font-bold tracking-tight mt-6">
-                {currencySymbol}
-                {totalOpen.toLocaleString("en-US", { maximumFractionDigits: 0 })}
-              </p>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <div className="relative hidden sm:block w-60">
+                <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search invoice # or PO#..."
+                  className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-zinc-50 border border-zinc-200 text-xs text-zinc-950 focus:outline-none focus:border-zinc-950"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab("invoices");
+                  setShowInvoiceForm(true);
+                  setShowClientForm(false);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold cursor-pointer shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>New Invoice</span>
+              </button>
             </div>
           </div>
-        </div>
 
-        {/* Sub-Tab Bar + Search */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200/80 pb-3">
-          <div className="flex items-center gap-6 overflow-x-auto">
-            {(
-              [
-                { id: "overview", label: "Overview" },
-                { id: "invoices", label: "Clients & Invoices" },
-                { id: "blockers", label: "Blockers & Tasks" },
-                { id: "documents", label: "Documents Vault" },
-                { id: "analytics", label: "Analytics & Cash" },
-                { id: "team", label: "Team & Integrations" },
-              ] as Array<{ id: TabId; label: string }>
-            ).map((item) => {
+          {/* Mobile Tab Strip */}
+          <div className="lg:hidden px-4 pb-2.5 flex items-center gap-1.5 overflow-x-auto">
+            {navItems.map((item) => {
               const active = activeTab === item.id;
               return (
                 <button
@@ -727,229 +743,330 @@ export default function DynamicWorkspacePage() {
                   type="button"
                   onClick={() => setActiveTab(item.id)}
                   className={cn(
-                    "relative pb-2 text-xs font-semibold whitespace-nowrap cursor-pointer",
-                    active ? "text-zinc-950" : "text-zinc-500 hover:text-zinc-950"
+                    "px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer",
+                    active ? "bg-zinc-950 text-white" : "bg-zinc-100 text-zinc-600"
                   )}
                 >
                   {item.label}
-                  {active && (
-                    <motion.span
-                      layoutId="corebit-dynamic-tab"
-                      className="absolute bottom-0 inset-x-0 h-0.5 bg-zinc-950 rounded-full"
-                    />
-                  )}
                 </button>
               );
             })}
           </div>
+        </header>
 
-          <div className="relative w-full sm:w-72">
-            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search invoice # or PO#..."
-              className="w-full pl-9 pr-3.5 py-2 rounded-full bg-white border border-zinc-200 text-xs text-zinc-950 focus:outline-none focus:border-zinc-950"
-            />
-          </div>
-        </div>
-
-        {activeTab === "overview" && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div className="lg:col-span-5 rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] flex flex-col justify-between space-y-5">
-              <div>
-                <p className="text-xs font-semibold text-zinc-500">Collected Cash</p>
-                <p className="font-mono tabular-money text-3xl font-bold text-zinc-950 mt-1">
-                  {currencySymbol}
-                  {totalCollected.toLocaleString("en-US", { maximumFractionDigits: 0 })}
-                </p>
-                <p className="text-xs text-emerald-600 font-semibold mt-1">
-                  {payments.length} recorded payment(s)
-                </p>
-              </div>
-
-              <div className="space-y-2.5 pt-3 border-t border-zinc-100 text-xs">
-                <div className="flex justify-between">
-                  <span className="font-mono font-bold">{clients.length}</span>
-                  <span className="text-zinc-500">Clients in org database</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="font-mono font-bold">{tasks.filter((t) => t.status === "open").length}</span>
-                  <span className="text-zinc-500">Open human tasks</span>
-                </div>
-              </div>
+        <main className="max-w-6xl w-full mx-auto px-4 sm:px-8 py-6 space-y-6">
+          {!isOnline && (
+            <div className="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs font-medium text-amber-900 flex items-center gap-2">
+              <WifiOff className="w-4 h-4 shrink-0" />
+              <span>You appear to be offline. Changes will not save until your connection returns.</span>
             </div>
+          )}
 
-            <div className="lg:col-span-7 flex flex-col gap-5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                <div className="rounded-3xl bg-gradient-to-br from-indigo-200/80 via-violet-200/80 to-purple-200/80 p-6 flex flex-col justify-between min-h-[150px]">
-                  <span className="text-xs font-semibold text-zinc-800">
-                    Active Blockers
-                  </span>
-                  <p className="font-mono tabular-money text-3xl font-bold text-zinc-950">
-                    {blockers.filter((b) => b.status === "open").length}
+          {notice && (
+            <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs font-medium text-emerald-800 flex items-center justify-between">
+              <span>{notice}</span>
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                className="text-emerald-700 font-bold cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+          )}
+
+          {activeTab === "overview" && (
+          <div className="space-y-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="rounded-2xl bg-white border border-zinc-200/80 p-5 space-y-1">
+                  <p className="text-xs font-medium text-zinc-500">Open Receivables</p>
+                  <p className="font-mono tabular-money text-2xl font-bold text-zinc-950">
+                    {currencySymbol}
+                    {totalOpen.toLocaleString("en-US", { maximumFractionDigits: 0 })}
+                  </p>
+                  <p className="text-[11px] text-zinc-400">
+                    {openInvoices.length} open invoice(s)
                   </p>
                 </div>
 
-                <div className="rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] flex flex-col justify-between min-h-[150px]">
-                  <div className="flex items-baseline gap-2">
-                    <span className="font-mono tabular-money text-2xl font-bold text-zinc-950">
-                      {readyCount} Ready
-                    </span>
-                    <span className="text-[11px] text-zinc-400">with PO#</span>
-                  </div>
-                  <div className="grid grid-cols-6 gap-1.5 pt-2">
-                    {Array.from({ length: 12 }).map((_, idx) => {
-                      const inv = openInvoices[idx];
-                      const ok = Boolean(inv?.po_number);
-                      return (
-                        <div
-                          key={idx}
-                          className={cn(
-                            "h-7 rounded-lg",
-                            ok ? "bg-[#c5f542]" : inv ? "bg-violet-100" : "bg-zinc-100"
-                          )}
-                        />
-                      );
-                    })}
-                  </div>
+                <div className="rounded-2xl bg-white border border-zinc-200/80 p-5 space-y-1">
+                  <p className="text-xs font-medium text-zinc-500">Collected Cash</p>
+                  <p className="font-mono tabular-money text-2xl font-bold text-zinc-950">
+                    {currencySymbol}
+                    {totalCollected.toLocaleString("en-US", { maximumFractionDigits: 0 })}
+                  </p>
+                  <p className="text-[11px] text-zinc-400">
+                    {payments.length} payment(s) recorded
+                  </p>
+                </div>
+
+                <div className="rounded-2xl bg-white border border-zinc-200/80 p-5 space-y-1">
+                  <p className="text-xs font-medium text-zinc-500">Open Blockers</p>
+                  <p className="font-mono tabular-money text-2xl font-bold text-zinc-950">
+                    {openBlockersCount}
+                  </p>
+                  <p className="text-[11px] text-zinc-400">
+                    {tasks.filter((t) => t.status !== "done").length} action task(s)
+                  </p>
+                </div>
+
+                <div className="rounded-2xl bg-white border border-zinc-200/80 p-5 space-y-1">
+                  <p className="text-xs font-medium text-zinc-500">PO Readiness</p>
+                  <p className="font-mono tabular-money text-2xl font-bold text-zinc-950">
+                    {readyCount} / {openInvoices.length}
+                  </p>
+                  <p className="text-[11px] text-zinc-400">
+                    {clients.length} active client(s)
+                  </p>
                 </div>
               </div>
 
-              <div className="rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)]">
-                {filteredInvoices.length === 0 ? (
-                  <div className="text-center py-6 space-y-2">
-                    <p className="text-sm font-semibold text-zinc-950">
-                      Your organization database is clean
-                    </p>
-                    <p className="text-xs text-zinc-500">
-                      Add your first client and invoice in Clients &amp; Invoices.
-                    </p>
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <div className="lg:col-span-7 rounded-2xl bg-white border border-zinc-200/80 p-5 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-semibold text-zinc-950">Recent Invoices</h2>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("invoices")}
+                      className="text-xs font-medium text-zinc-500 hover:text-zinc-950 cursor-pointer"
+                    >
+                      View all →
+                    </button>
                   </div>
-                ) : (
-                  <div className="divide-y divide-zinc-100">
-                    {filteredInvoices.slice(0, 5).map((inv) => (
-                      <div
-                        key={inv.id}
-                        className="grid grid-cols-12 items-center py-2.5 text-xs"
-                      >
-                        <span className="col-span-5 font-semibold text-zinc-950 truncate">
-                          {clientMap[inv.client_id] ?? "Client"}
-                        </span>
-                        <span className="col-span-3 font-mono text-zinc-500">
-                          {inv.invoice_number}
-                        </span>
-                        <span className="col-span-2 text-zinc-600">
-                          {inv.po_number ? "PO Ready" : "No PO"}
-                        </span>
-                        <span className="col-span-2 text-right font-mono tabular-money font-semibold">
-                          {currencySymbol}
-                          {Number(inv.total).toLocaleString("en-US")}
-                        </span>
-                      </div>
-                    ))}
+                  {filteredInvoices.length === 0 ? (
+                    <div className="py-8 text-center space-y-2">
+                      <p className="text-xs font-semibold text-zinc-900">No invoices yet</p>
+                      <p className="text-xs text-zinc-500">
+                        Create your first client and invoice or sync from Zoho Books.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-zinc-100">
+                      {filteredInvoices.slice(0, 6).map((inv) => (
+                        <div
+                          key={inv.id}
+                          className="flex items-center justify-between py-2.5 text-xs gap-3"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-semibold text-zinc-950 truncate">
+                              {clientMap[inv.client_id] ?? "Client"}
+                            </p>
+                            <p className="text-[11px] font-mono text-zinc-400">
+                              {inv.invoice_number} • Due {inv.due_date}
+                            </p>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <p className="font-mono font-semibold text-zinc-950">
+                              {currencySymbol}
+                              {Number(inv.total).toLocaleString("en-US")}
+                            </p>
+                            <span className="text-[10px] font-medium text-zinc-500 uppercase">
+                              {inv.payment_status}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="lg:col-span-5 rounded-2xl bg-white border border-zinc-200/80 p-5 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-semibold text-zinc-950">Needs Attention</h2>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("blockers")}
+                      className="text-xs font-medium text-zinc-500 hover:text-zinc-950 cursor-pointer"
+                    >
+                      Open Blockers →
+                    </button>
                   </div>
-                )}
+                  {blockers.filter((b) => b.status === "open").length === 0 ? (
+                    <div className="py-8 text-center space-y-1">
+                      <p className="text-xs font-semibold text-zinc-900">All clear</p>
+                      <p className="text-xs text-zinc-500">No open AP blockers right now.</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {blockers
+                        .filter((b) => b.status === "open")
+                        .slice(0, 4)
+                        .map((b) => (
+                          <button
+                            key={b.id}
+                            type="button"
+                            onClick={() => setActiveTab("blockers")}
+                            className="w-full text-left p-3 rounded-xl bg-zinc-50 hover:bg-zinc-100 border border-zinc-200/70 space-y-1 cursor-pointer"
+                          >
+                            <span className="text-[10px] font-mono font-semibold text-amber-700 uppercase">
+                              {b.category.replace("_", " ")}
+                            </span>
+                            <p className="text-xs font-medium text-zinc-900 truncate">
+                              {b.draft_subject || b.summary}
+                            </p>
+                          </button>
+                        ))}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {activeTab === "invoices" && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <form
-              onSubmit={handleCreateClient}
-              className="lg:col-span-5 rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] space-y-3"
-            >
-              <h3 className="text-sm font-bold text-zinc-950">1. Add Client</h3>
-              <input
-                required
-                value={clientName}
-                onChange={(e) => setClientName(e.target.value)}
-                placeholder="Client company name *"
-                className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-zinc-200 text-xs"
-              />
-              <input
-                type="email"
-                value={clientEmail}
-                onChange={(e) => setClientEmail(e.target.value)}
-                placeholder="AP Contact Email (for sending invoices & replies)"
-                className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-zinc-200 text-xs"
-              />
-              <input
-                value={clientTaxId}
-                onChange={(e) => setClientTaxId(e.target.value)}
-                placeholder="GSTIN / Tax ID (optional)"
-                className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-zinc-200 text-xs"
-              />
-              <button
-                type="submit"
-                className="px-5 py-2 rounded-full bg-zinc-950 text-white text-xs font-semibold cursor-pointer"
-              >
-                Save Client
-              </button>
-            </form>
-
-            <form
-              onSubmit={handleCreateInvoice}
-              className="lg:col-span-7 rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] space-y-3"
-            >
-              <h3 className="text-sm font-bold text-zinc-950">
-                2. Create Invoice Draft (RPC + Idempotency)
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <select
-                  required
-                  value={invClientId}
-                  onChange={(e) => setInvClientId(e.target.value)}
-                  className="px-3.5 py-2 rounded-xl bg-slate-50 border border-zinc-200 text-xs"
-                >
-                  <option value="">Select client...</option>
-                  {clients.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  required
-                  value={invNumber}
-                  onChange={(e) => setInvNumber(e.target.value)}
-                  placeholder="Invoice #"
-                  className="px-3.5 py-2 rounded-xl bg-slate-50 border border-zinc-200 text-xs"
-                />
-                <input
-                  required
-                  value={invTotal}
-                  onChange={(e) => setInvTotal(e.target.value)}
-                  placeholder="Amount (e.g. 25000.00)"
-                  className="px-3.5 py-2 rounded-xl bg-slate-50 border border-zinc-200 text-xs"
-                />
-                <input
-                  type="date"
-                  required
-                  value={invDueDate}
-                  onChange={(e) => setInvDueDate(e.target.value)}
-                  className="px-3.5 py-2 rounded-xl bg-slate-50 border border-zinc-200 text-xs"
-                />
-                <input
-                  value={invPo}
-                  onChange={(e) => setInvPo(e.target.value)}
-                  placeholder="PO Number (optional)"
-                  className="px-3.5 py-2 rounded-xl bg-slate-50 border border-zinc-200 text-xs sm:col-span-2"
-                />
+          {activeTab === "invoices" && (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-zinc-500">
+                  {filteredInvoices.length} invoice(s) • {clients.length} client(s)
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowClientForm((v) => !v);
+                      setShowInvoiceForm(false);
+                    }}
+                    className={cn(
+                      "px-3.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer",
+                      showClientForm
+                        ? "bg-zinc-950 text-white border-zinc-950"
+                        : "bg-white text-zinc-800 border-zinc-200 hover:bg-zinc-50"
+                    )}
+                  >
+                    + Add Client
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowInvoiceForm((v) => !v);
+                      setShowClientForm(false);
+                    }}
+                    className={cn(
+                      "px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer",
+                      showInvoiceForm
+                        ? "bg-zinc-950 text-white"
+                        : "bg-[#c5f542] text-zinc-950 hover:brightness-95"
+                    )}
+                  >
+                    + Create Invoice
+                  </button>
+                </div>
               </div>
-              <button
-                type="submit"
-                disabled={clients.length === 0}
-                className="px-5 py-2 rounded-full bg-zinc-950 text-white text-xs font-semibold cursor-pointer disabled:opacity-40"
-              >
-                Create Invoice Draft
-              </button>
-            </form>
 
-            <div className="lg:col-span-12 rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] overflow-x-auto">
+              {showClientForm && (
+                <form
+                  onSubmit={handleCreateClient}
+                  className="rounded-2xl bg-white border border-zinc-200/80 p-5 space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-semibold text-zinc-950">Add Client</h3>
+                    <button
+                      type="button"
+                      onClick={() => setShowClientForm(false)}
+                      className="text-xs text-zinc-400 hover:text-zinc-700 cursor-pointer"
+                    >
+                      Close
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <input
+                      required
+                      value={clientName}
+                      onChange={(e) => setClientName(e.target.value)}
+                      placeholder="Client company name *"
+                      className="px-3.5 py-2 rounded-xl bg-zinc-50 border border-zinc-200 text-xs"
+                    />
+                    <input
+                      type="email"
+                      value={clientEmail}
+                      onChange={(e) => setClientEmail(e.target.value)}
+                      placeholder="AP Contact Email"
+                      className="px-3.5 py-2 rounded-xl bg-zinc-50 border border-zinc-200 text-xs"
+                    />
+                    <input
+                      value={clientTaxId}
+                      onChange={(e) => setClientTaxId(e.target.value)}
+                      placeholder="GSTIN / Tax ID (optional)"
+                      className="px-3.5 py-2 rounded-xl bg-zinc-50 border border-zinc-200 text-xs"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl bg-zinc-950 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Save Client
+                  </button>
+                </form>
+              )}
+
+              {showInvoiceForm && (
+                <form
+                  onSubmit={handleCreateInvoice}
+                  className="rounded-2xl bg-white border border-zinc-200/80 p-5 space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-semibold text-zinc-950">New Invoice Draft</h3>
+                    <button
+                      type="button"
+                      onClick={() => setShowInvoiceForm(false)}
+                      className="text-xs text-zinc-400 hover:text-zinc-700 cursor-pointer"
+                    >
+                      Close
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <select
+                      required
+                      value={invClientId}
+                      onChange={(e) => setInvClientId(e.target.value)}
+                      className="px-3.5 py-2 rounded-xl bg-zinc-50 border border-zinc-200 text-xs"
+                    >
+                      <option value="">Select client...</option>
+                      {clients.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      required
+                      value={invNumber}
+                      onChange={(e) => setInvNumber(e.target.value)}
+                      placeholder="Invoice #"
+                      className="px-3.5 py-2 rounded-xl bg-zinc-50 border border-zinc-200 text-xs"
+                    />
+                    <input
+                      required
+                      value={invTotal}
+                      onChange={(e) => setInvTotal(e.target.value)}
+                      placeholder="Amount (e.g. 25000.00)"
+                      className="px-3.5 py-2 rounded-xl bg-zinc-50 border border-zinc-200 text-xs"
+                    />
+                    <input
+                      type="date"
+                      required
+                      value={invDueDate}
+                      onChange={(e) => setInvDueDate(e.target.value)}
+                      className="px-3.5 py-2 rounded-xl bg-zinc-50 border border-zinc-200 text-xs"
+                    />
+                    <input
+                      value={invPo}
+                      onChange={(e) => setInvPo(e.target.value)}
+                      placeholder="PO Number (optional)"
+                      className="px-3.5 py-2 rounded-xl bg-zinc-50 border border-zinc-200 text-xs sm:col-span-2"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={clients.length === 0}
+                    className="px-4 py-2 rounded-xl bg-zinc-950 text-white text-xs font-semibold cursor-pointer disabled:opacity-40"
+                  >
+                    Create Invoice
+                  </button>
+                </form>
+              )}
+
+              <div className="rounded-2xl bg-white border border-zinc-200/80 p-5 overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-zinc-100 text-zinc-400 font-mono uppercase">
@@ -1225,7 +1342,8 @@ export default function DynamicWorkspacePage() {
         {activeTab === "team" && (
           <TeamIntegrationsPanel orgId={activeOrgId} currentRole={role} />
         )}
-      </main>
+        </main>
+      </div>
     </div>
   );
 }
