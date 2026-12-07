@@ -15,7 +15,6 @@ import {
   WifiOff,
 } from "lucide-react";
 import { UserMenu } from "@/components/ui/Avatar";
-import { AiAdminAutomationsPanel } from "@/components/app/AiAdminAutomationsPanel";
 import { AnalyticsPanel } from "@/components/app/AnalyticsPanel";
 import { DocumentsVaultPanel } from "@/components/app/DocumentsVaultPanel";
 import { TeamIntegrationsPanel } from "@/components/app/TeamIntegrationsPanel";
@@ -32,8 +31,7 @@ type TabId =
   | "blockers"
   | "documents"
   | "analytics"
-  | "team"
-  | "ai_admin";
+  | "team";
 
 interface OrgSummary {
   id: string;
@@ -636,9 +634,6 @@ export default function DynamicWorkspacePage() {
                 { id: "documents", label: "Documents Vault" },
                 { id: "analytics", label: "Analytics & Cash" },
                 { id: "team", label: "Team & Integrations" },
-                ...(role === "owner" || role === "admin" || role === "finance_manager"
-                  ? [{ id: "ai_admin" as TabId, label: "AI Admin & Automations" }]
-                  : []),
               ] as Array<{ id: TabId; label: string }>
             ).map((item) => {
               const active = activeTab === item.id;
@@ -1054,10 +1049,6 @@ export default function DynamicWorkspacePage() {
 
         {activeTab === "team" && (
           <TeamIntegrationsPanel orgId={activeOrgId} currentRole={role} />
-        )}
-
-        {activeTab === "ai_admin" && (
-          <AiAdminAutomationsPanel orgId={activeOrgId} />
         )}
       </main>
     </div>
