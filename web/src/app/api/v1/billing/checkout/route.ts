@@ -60,7 +60,7 @@ export async function POST(req: NextRequest) {
   const unitAmount = UNIT_AMOUNTS[plan][currency][billing];
   const form = new URLSearchParams({
     mode: "subscription",
-    ui_mode: "hosted",
+    ui_mode: "hosted_page",
     "success_url": `${appUrl}/app?billing=success`,
     "cancel_url": `${appUrl}/checkout?plan=${plan}&billing=${billing}&currency=${currency}&canceled=1`,
     "line_items[0][price_data][currency]": currency.toLowerCase(),
