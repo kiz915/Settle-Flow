@@ -12,12 +12,12 @@ const CheckoutSchema = z.object({
 
 const UNIT_AMOUNTS = {
   pro: {
-    USD: { monthly: 9900, annual: 7900 },
-    INR: { monthly: 825000, annual: 660000 },
+    USD: { monthly: 9900, annual: 7900 * 12 },
+    INR: { monthly: 825000, annual: 660000 * 12 },
   },
   team: {
-    USD: { monthly: 24900, annual: 19900 },
-    INR: { monthly: 2062500, annual: 1650000 },
+    USD: { monthly: 24900, annual: 19900 * 12 },
+    INR: { monthly: 2062500, annual: 1650000 * 12 },
   },
 } as const;
 
