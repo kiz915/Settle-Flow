@@ -56,6 +56,8 @@ export function TeamIntegrationsPanel({
   const [auditLogs, setAuditLogs] = useState<AuditRow[]>([]);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("ar_specialist");
+  const [webhookUrl, setWebhookUrl] = useState("");
+  const [syncingZoho, setSyncingZoho] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   const canManage = currentRole === "owner" || currentRole === "admin";
@@ -147,6 +149,25 @@ export function TeamIntegrationsPanel({
   }
 
   async function handleToggleProvider(provider: string, currentlyConnected: boolean) {
+    if (provider === "webhook" && !currentlyConnected) {
+      const target = webhookUrl.trim();
+      if (!target || !/^https?:\/\//i.test(target)) {
+        setNotice("Enter a valid https:// webhook URL before connecting.");
+        return;
+      }
+      await fetch(`/api/v1/organizations/${orgId}/integrations`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: "webhook",
+          status: "connected",
+          config: { url: target },
+        }),
+      });
+      setNotice("Outbound webhook endpoint saved and active.");
+      await loadAll();
+      return;
+    }
     await fetch(`/api/v1/organizations/${orgId}/integrations`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -156,6 +177,31 @@ export function TeamIntegrationsPanel({
       }),
     });
     await loadAll();
+  }
+
+  async function handleSyncZoho() {
+    setSyncingZoho(true);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/v1/organizations/${orgId}/sync/zoho`, {
+        method: "POST",
+      });
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        data?: { fetched?: number; imported?: number };
+        error?: { message?: string };
+      } | null;
+      if (!res.ok || !json?.ok) {
+        setNotice(json?.error?.message ?? "Zoho Books sync failed.");
+      } else {
+        setNotice(
+          `Zoho Books synced: ${json.data?.imported ?? 0} new invoice(s) imported (${json.data?.fetched ?? 0} checked).`
+        );
+        await loadAll();
+      }
+    } finally {
+      setSyncingZoho(false);
+    }
   }
 
   async function handleManageBilling() {
@@ -275,34 +321,69 @@ export function TeamIntegrationsPanel({
             return (
               <div
                 key={p.id}
-                className="flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-zinc-200/70"
+                className="px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-zinc-200/70 space-y-2"
               >
-                <div>
-                  <p className="font-semibold text-zinc-950">{p.label}</p>
-                  <p className="text-[11px] text-zinc-500">
-                    {p.group}
-                    {stripeConfigured ? " • Stripe Connected" : ""}
-                  </p>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="font-semibold text-zinc-950">{p.label}</p>
+                    <p className="text-[11px] text-zinc-500">
+                      {p.group}
+                      {stripeConfigured ? " • Stripe Connected" : ""}
+                      {found?.last_synced_at
+                        ? ` • Synced ${new Date(found.last_synced_at).toLocaleDateString()}`
+                        : ""}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {p.id === "zoho_books" && connected && (
+                      <button
+                        type="button"
+                        disabled={syncingZoho}
+                        onClick={() => void handleSyncZoho()}
+                        className="px-2.5 py-1 rounded-full bg-zinc-950 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        {syncingZoho ? "Syncing…" : "Sync Now"}
+                      </button>
+                    )}
+                    {p.id === "zoho_books" && !connected ? (
+                      <a
+                        href={`/api/v1/integrations/zoho/connect?orgId=${encodeURIComponent(orgId)}`}
+                        className="px-3 py-1 rounded-full text-[11px] font-semibold bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-100"
+                      >
+                        Connect
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          p.id === "stripe" && canManage
+                            ? void handleManageBilling()
+                            : void handleToggleProvider(p.id, connected)
+                        }
+                        className={`px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
+                          connected
+                            ? "bg-[#c5f542] text-zinc-950"
+                            : "bg-white border border-zinc-200 text-zinc-700"
+                        }`}
+                      >
+                        {p.id === "stripe" && stripeConfigured
+                          ? "Connected"
+                          : connected
+                          ? "Connected"
+                          : "Connect"}
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    p.id === "stripe" && canManage
-                      ? void handleManageBilling()
-                      : void handleToggleProvider(p.id, connected)
-                  }
-                  className={`px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
-                    connected
-                      ? "bg-[#c5f542] text-zinc-950"
-                      : "bg-white border border-zinc-200 text-zinc-700"
-                  }`}
-                >
-                  {p.id === "stripe" && stripeConfigured
-                    ? "Connected"
-                    : connected
-                    ? "Connected"
-                    : "Connect"}
-                </button>
+                {p.id === "webhook" && !connected && (
+                  <input
+                    type="url"
+                    value={webhookUrl}
+                    onChange={(e) => setWebhookUrl(e.target.value)}
+                    placeholder="https://your-endpoint.com/webhooks/settleflow"
+                    className="w-full h-8 px-2.5 rounded-xl bg-white border border-zinc-200 text-[11px] text-zinc-800 outline-none"
+                  />
+                )}
               </div>
             );
           })}

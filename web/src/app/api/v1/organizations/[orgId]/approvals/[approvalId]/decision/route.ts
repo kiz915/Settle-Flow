@@ -2,6 +2,8 @@ import { NextRequest } from "next/server";
 import { errJson, okJson } from "@/lib/contracts/api-responses";
 import { ApprovalDecisionSchema } from "@/lib/contracts/schemas";
 import { requireOrgMembership } from "@/lib/dal/auth";
+import { sendEmailViaResend } from "@/lib/integrations/email-sender";
+import { dispatchOrgWebhook } from "@/lib/integrations/webhook-dispatch";
 
 export async function POST(
   req: NextRequest,
@@ -23,7 +25,8 @@ export async function POST(
     return errJson("VALIDATION_ERROR", parsed.error.issues[0]?.message ?? "Invalid decision", 400);
   }
 
-  const { error } = await access.auth.supabase.rpc("decide_approval", {
+  const db = access.auth.supabase;
+  const { error } = await db.rpc("decide_approval", {
     p_org_id: orgId,
     p_approval_id: approvalId,
     p_decision: parsed.data.decision,
@@ -37,5 +40,68 @@ export async function POST(
     return errJson(code, error.message, 400);
   }
 
-  return okJson({ approval_id: approvalId, decision: parsed.data.decision });
+  let emailResult: { sent: boolean; id?: string; error?: string } | null = null;
+  if (parsed.data.decision === "approved") {
+    const { data: approval } = await db
+      .from("approval_requests")
+      .select("target_type, target_id")
+      .eq("id", approvalId)
+      .eq("organization_id", orgId)
+      .maybeSingle();
+
+    if (approval?.target_type === "draft" && approval.target_id) {
+      const { data: draft } = await db
+        .from("drafts")
+        .select("subject, body, invoice_id")
+        .eq("id", approval.target_id)
+        .eq("organization_id", orgId)
+        .maybeSingle();
+
+      if (draft?.invoice_id) {
+        const { data: inv } = await db
+          .from("invoices")
+          .select("client_id")
+          .eq("id", draft.invoice_id)
+          .eq("organization_id", orgId)
+          .maybeSingle();
+
+        if (inv?.client_id) {
+          const { data: client } = await db
+            .from("clients")
+            .select("contact_email")
+            .eq("id", inv.client_id)
+            .eq("organization_id", orgId)
+            .maybeSingle();
+
+          if (client?.contact_email) {
+            emailResult = await sendEmailViaResend({
+              to: client.contact_email,
+              subject: draft.subject,
+              text: draft.body,
+            });
+            if (emailResult.sent) {
+              await db
+                .from("drafts")
+                .update({ status: "sent" })
+                .eq("id", approval.target_id)
+                .eq("organization_id", orgId);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const webhookResult = await dispatchOrgWebhook(db, orgId, "approval.decided", {
+    approval_id: approvalId,
+    decision: parsed.data.decision,
+    email_sent: emailResult?.sent ?? false,
+  });
+
+  return okJson({
+    approval_id: approvalId,
+    decision: parsed.data.decision,
+    email_delivery: emailResult,
+    webhook_delivered: webhookResult.delivered,
+  });
 }
