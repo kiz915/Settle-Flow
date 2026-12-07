@@ -158,6 +158,24 @@ export function TeamIntegrationsPanel({
     await loadAll();
   }
 
+  async function handleManageBilling() {
+    setNotice(null);
+    const res = await fetch("/api/v1/billing/portal", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ org_id: orgId }),
+    });
+    const json = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      data?: { url?: string };
+    } | null;
+    if (res.ok && json?.data?.url) {
+      window.location.href = json.data.url;
+      return;
+    }
+    window.location.href = "/checkout";
+  }
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
       <div className="lg:col-span-6 rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] space-y-4">
@@ -232,14 +250,28 @@ export function TeamIntegrationsPanel({
       </div>
 
       <div className="lg:col-span-6 rounded-3xl bg-white border border-zinc-200/80 p-6 shadow-[var(--shadow-card)] space-y-4">
-        <h3 className="text-sm font-bold text-zinc-950 flex items-center gap-2">
-          <PlugZap className="w-4 h-4 text-emerald-600" />
-          Integrations &amp; Notifications
-        </h3>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-zinc-950 flex items-center gap-2">
+            <PlugZap className="w-4 h-4 text-emerald-600" />
+            Integrations &amp; Notifications
+          </h3>
+          {canManage && (
+            <button
+              type="button"
+              onClick={() => void handleManageBilling()}
+              className="px-3 py-1 rounded-full bg-zinc-950 text-white text-[11px] font-semibold hover:bg-zinc-800 cursor-pointer"
+            >
+              Manage Billing
+            </button>
+          )}
+        </div>
         <div className="space-y-2 text-xs">
           {PROVIDERS.map((p) => {
             const found = integrations.find((i) => i.provider === p.id);
-            const connected = found?.status === "connected";
+            const stripeConfigured =
+              p.id === "stripe" &&
+              Boolean(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY);
+            const connected = found?.status === "connected" || stripeConfigured;
             return (
               <div
                 key={p.id}
@@ -247,18 +279,29 @@ export function TeamIntegrationsPanel({
               >
                 <div>
                   <p className="font-semibold text-zinc-950">{p.label}</p>
-                  <p className="text-[11px] text-zinc-500">{p.group}</p>
+                  <p className="text-[11px] text-zinc-500">
+                    {p.group}
+                    {stripeConfigured ? " • Stripe Connected" : ""}
+                  </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => void handleToggleProvider(p.id, connected)}
+                  onClick={() =>
+                    p.id === "stripe" && canManage
+                      ? void handleManageBilling()
+                      : void handleToggleProvider(p.id, connected)
+                  }
                   className={`px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
                     connected
                       ? "bg-[#c5f542] text-zinc-950"
                       : "bg-white border border-zinc-200 text-zinc-700"
                   }`}
                 >
-                  {connected ? "Connected" : "Connect"}
+                  {p.id === "stripe" && stripeConfigured
+                    ? "Connected"
+                    : connected
+                    ? "Connected"
+                    : "Connect"}
                 </button>
               </div>
             );
